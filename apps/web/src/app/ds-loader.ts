@@ -27,11 +27,6 @@ export type DropdownInstance = {
 
 export type DropdownCtor = new (container: HTMLElement, config: DropdownConfig) => DropdownInstance;
 
-/** Whether this design-system dropdown accepts group entries (added after the pinned 2026-10 version). */
-export function dropdownSupportsGroups(ctor: DropdownCtor): boolean {
-    return typeof (ctor as { flattenOptions?: unknown }).flattenOptions === 'function';
-}
-
 export type SplitPanelInstance = {
     getLeftPanel: () => HTMLElement;
     getRightPanel: () => HTMLElement;

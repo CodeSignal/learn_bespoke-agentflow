@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfig } from '../services/api';
-import { applyModelAliases, buildModelCatalog, buildModelPickerItems, flattenGroupedItems } from './model-catalog';
+import { applyModelAliases, buildModelCatalog, buildModelPickerItems } from './model-catalog';
 import type { EditorNode } from './types';
 
 const config: AppConfig = {
@@ -93,15 +93,6 @@ describe('buildModelPickerItems', () => {
       { value: 'mystery', label: 'mystery' },
       { label: 'Anthropic', items: [{ value: 'claude-a', label: 'Claude A' }] }
     ]);
-  });
-
-  it('can fall back to provider-prefixed labels for a dropdown without group support', () => {
-    const entries = buildModelPickerItems(['gpt-a', 'claude-a'], labels, providers);
-    expect(flattenGroupedItems(entries)).toEqual([
-      { value: 'gpt-a', label: 'OpenAI · GPT A' },
-      { value: 'claude-a', label: 'Anthropic · Claude A' }
-    ]);
-    expect(flattenGroupedItems([{ value: 'x', label: 'X' }])).toEqual([{ value: 'x', label: 'X' }]);
   });
 });
 

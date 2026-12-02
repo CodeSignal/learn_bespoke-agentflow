@@ -65,10 +65,6 @@ export interface ModelPickerGroup {
 
 export type ModelPickerEntry = ModelPickerOption | ModelPickerGroup;
 
-export function isModelPickerGroup(entry: ModelPickerEntry): entry is ModelPickerGroup {
-    return Array.isArray((entry as ModelPickerGroup).items);
-}
-
 /**
  * Entries for the model dropdown, in provider order. With more than one
  * provider, each provider becomes a group that the design-system dropdown
@@ -99,18 +95,6 @@ export function buildModelPickerItems(
         current.items.push(toOption(id));
     }
     return entries;
-}
-
-/**
- * For a design-system dropdown that cannot render groups: flattens them and
- * names the provider in each label instead ("OpenAI · GPT-6 Luna").
- */
-export function flattenGroupedItems(entries: ModelPickerEntry[]): ModelPickerOption[] {
-    return entries.flatMap((entry) =>
-        isModelPickerGroup(entry)
-            ? entry.items.map(({ value, label }) => ({ value, label: `${entry.label} · ${label}` }))
-            : [entry]
-    );
 }
 
 /**

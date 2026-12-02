@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { dropdownSupportsGroups } from './ds-loader';
 import type { DropdownCtor, ModalCtor, SplitPanelCtor } from './ds-loader';
-import { flattenGroupedItems } from './model-catalog';
 
 /**
  * Contract tests against the real design-system submodule: they construct each
@@ -52,19 +50,18 @@ describe('design-system components used by the editor', () => {
         removed.mockRestore();
     });
 
-    it('dropdown: grouped model items render with headings, or with prefixed labels before group support', async () => {
+    it('dropdown: grouped model items render under provider headings', async () => {
         const Dropdown = await component<DropdownCtor>('dropdown/dropdown.js');
         const grouped = [
             { label: 'OpenAI', items: [{ value: 'gpt-a', label: 'GPT A' }] },
             { label: 'Anthropic', items: [{ value: 'claude-a', label: 'Claude A' }] }
         ];
-        const supportsGroups = dropdownSupportsGroups(Dropdown);
         const container = document.createElement('div');
         document.body.appendChild(container);
 
         const dropdown = new Dropdown(container, {
             placeholder: 'Select model',
-            items: supportsGroups ? grouped : flattenGroupedItems(grouped),
+            items: grouped,
             selectedValue: 'claude-a',
             width: '100%',
             onSelect: () => {}
@@ -74,13 +71,8 @@ describe('design-system components used by the editor', () => {
         const headings = Array.from(container.querySelectorAll('[role="group"]')).map((group) =>
             document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent
         );
-        if (supportsGroups) {
-            expect(headings).toEqual(['OpenAI', 'Anthropic']);
-            expect(optionLabels).toEqual(['GPT A', 'Claude A']);
-        } else {
-            expect(headings).toEqual([]);
-            expect(optionLabels).toEqual(['OpenAI · GPT A', 'Anthropic · Claude A']);
-        }
+        expect(headings).toEqual(['OpenAI', 'Anthropic']);
+        expect(optionLabels).toEqual(['GPT A', 'Claude A']);
         dropdown.destroy?.();
     });
 

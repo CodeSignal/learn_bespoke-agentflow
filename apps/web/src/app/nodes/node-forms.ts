@@ -1,11 +1,11 @@
-import { buildModelPickerItems, flattenGroupedItems } from '../model-catalog';
+import { buildModelPickerItems } from '../model-catalog';
 import {
     DEFAULT_IF_CONDITION,
     IF_CONDITION_OPERATORS,
     PREVIOUS_OUTPUT_TEMPLATE,
     TOOLS_CONFIG
 } from '../constants';
-import { dropdownSupportsGroups, getDropdownCtor } from '../ds-loader';
+import { getDropdownCtor } from '../ds-loader';
 import type { DropdownEntry } from '../ds-loader';
 import type { DropdownInstance, DropdownItem } from '../ds-loader';
 import type { EditorHost } from '../editor-host';
@@ -66,7 +66,7 @@ export class NodeForms {
             if (!record || this.records.get(form) !== record) return;
             record.dropdowns.push(new DropdownCtor(container, {
                 placeholder,
-                items: dropdownSupportsGroups(DropdownCtor) ? items : flattenGroupedItems(items),
+                items,
                 selectedValue,
                 width: '100%',
                 onSelect
