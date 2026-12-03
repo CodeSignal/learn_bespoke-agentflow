@@ -64,12 +64,12 @@ describe('getRunDisableReason', () => {
   });
 
   it('requires a reachable Condition node to have a branch', () => {
-    const nodes = [start, node('c', 'if')];
+    const nodes = [start, node('c', 'condition')];
     expect(getRunDisableReason(nodes, [edge('s', 'c')])).toBe('Connect at least one branch for each Condition node.');
   });
 
   it('accepts a Condition node with only a condition branch or only the fallback', () => {
-    const nodes = [start, node('c', 'if'), agent('a')];
+    const nodes = [start, node('c', 'condition'), agent('a')];
     expect(getRunDisableReason(nodes, [edge('s', 'c'), edge('c', 'a', 'condition-0')])).toBeNull();
     expect(getRunDisableReason(nodes, [edge('s', 'c'), edge('c', 'a', 'false')])).toBeNull();
     expect(getRunDisableReason(nodes, [edge('s', 'c'), edge('c', 'a', 'true')])).toBeNull();
@@ -88,12 +88,12 @@ describe('getRunDisableReason', () => {
   });
 
   it('ignores unreachable nodes', () => {
-    const nodes = [start, agent('a'), node('c', 'if'), node('p', 'approval')];
+    const nodes = [start, agent('a'), node('c', 'condition'), node('p', 'approval')];
     expect(getRunDisableReason(nodes, [edge('s', 'a')])).toBeNull();
   });
 
   it('allows loops in the regular flow', () => {
-    const nodes = [start, agent('a'), node('c', 'if')];
+    const nodes = [start, agent('a'), node('c', 'condition')];
     const connections = [edge('s', 'a'), edge('a', 'c'), edge('c', 'a', 'false')];
     expect(getRunDisableReason(nodes, connections)).toBeNull();
   });
@@ -110,10 +110,10 @@ describe('getSubagentGraphValidationError', () => {
   });
 
   it('requires agent nodes at both ends', () => {
-    expect(getSubagentGraphValidationError([node('c', 'if'), agent('b')], [sub('c', 'b')])).toBe(
+    expect(getSubagentGraphValidationError([node('c', 'condition'), agent('b')], [sub('c', 'b')])).toBe(
       'Subagent links must start from an Agent node.'
     );
-    expect(getSubagentGraphValidationError([agent('a', true), node('c', 'if')], [sub('a', 'c')])).toBe(
+    expect(getSubagentGraphValidationError([agent('a', true), node('c', 'condition')], [sub('a', 'c')])).toBe(
       'Subagent links must target an Agent node.'
     );
   });
@@ -165,13 +165,13 @@ describe('getConnectionValidationError', () => {
   });
 
   it('applies the subagent source and target rules', () => {
-    expect(getConnectionValidationError([node('c', 'if'), agent('b')], [], sub('c', 'b'))).toBe(
+    expect(getConnectionValidationError([node('c', 'condition'), agent('b')], [], sub('c', 'b'))).toBe(
       'Only agent nodes can define subagents.'
     );
     expect(getConnectionValidationError([agent('a'), agent('b')], [], sub('a', 'b'))).toBe(
       'Enable Subagents on the parent agent before adding subagent links.'
     );
-    expect(getConnectionValidationError([agent('a', true), node('c', 'if')], [], sub('a', 'c'))).toBe(
+    expect(getConnectionValidationError([agent('a', true), node('c', 'condition')], [], sub('a', 'c'))).toBe(
       'Subagent links can only target agent nodes.'
     );
     expect(getConnectionValidationError([agent('a', true)], [], sub('a', 'a'))).toBe(
@@ -218,7 +218,7 @@ describe('getConnectionValidationError', () => {
 
 describe('canNodeBecomeSubagentTarget', () => {
   it('is true only for a free agent with an eligible parent', () => {
-    const nodes = [agent('a', true), agent('b'), node('c', 'if')];
+    const nodes = [agent('a', true), agent('b'), node('c', 'condition')];
     expect(canNodeBecomeSubagentTarget(nodes, [], 'b')).toBe(true);
     expect(canNodeBecomeSubagentTarget(nodes, [], 'c')).toBe(false);
     expect(canNodeBecomeSubagentTarget(nodes, [], 'a')).toBe(false);

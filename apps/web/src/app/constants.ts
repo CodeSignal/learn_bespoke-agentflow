@@ -1,4 +1,4 @@
-import type { IfCondition, ToolConfig } from './types';
+import type { Condition, ToolConfig } from './types';
 
 export const EXPANDED_NODE_WIDTH = 420;
 /** Fallback width when a node has not been mounted yet. */
@@ -28,10 +28,10 @@ export const DEFAULT_MODEL_LABELS: Record<string, string> = {
     'gpt-6-luna': 'GPT-6 Luna'
 };
 
-export const IF_CONDITION_HANDLE_PREFIX = 'condition-';
-export const IF_FALLBACK_HANDLE = 'false';
+export const CONDITION_HANDLE_PREFIX = 'condition-';
+export const CONDITION_FALLBACK_HANDLE = 'false';
 /** Handle used by graphs saved before multi-condition nodes existed. */
-export const LEGACY_IF_TRUE_HANDLE = 'true';
+export const LEGACY_CONDITION_TRUE_HANDLE = 'true';
 export const SUBAGENT_HANDLE = 'subagent';
 export const SUBAGENT_TARGET_HANDLE = 'subagent-target';
 export const INPUT_HANDLE = 'input';
@@ -39,8 +39,8 @@ export const OUTPUT_HANDLE = 'output';
 export const APPROVE_HANDLE = 'approve';
 export const REJECT_HANDLE = 'reject';
 
-export const IF_PORT_BASE_TOP = 45;
-export const IF_PORT_STEP = 30;
+export const CONDITION_PORT_BASE_TOP = 45;
+export const CONDITION_PORT_STEP = 30;
 export const SUBAGENT_PORT_MIN_TOP = 42;
 export const DEFAULT_HEADER_CENTER_Y = 24;
 export const DEFAULT_SECONDARY_CENTER_Y = 81;
@@ -52,11 +52,11 @@ export const SUBAGENT_CURVE_RATIO = 0.35;
 export const PREVIOUS_OUTPUT_TEMPLATE = '{{PREVIOUS_OUTPUT}}';
 export const GENERIC_AGENT_SPINNER_KEY = '__generic_agent_spinner__';
 
-export const IF_CONDITION_OPERATORS = [
+export const CONDITION_OPERATORS = [
     { value: 'equal', label: 'Equal' },
     { value: 'contains', label: 'Contains' }
 ];
-export const DEFAULT_IF_CONDITION: IfCondition = { operator: 'equal', value: '' };
+export const DEFAULT_CONDITION: Condition = { operator: 'equal', value: '' };
 export const DEFAULT_APPROVAL_PROMPT = 'Review and approve this step.';
 
 export const MIN_ZOOM = 0.5;

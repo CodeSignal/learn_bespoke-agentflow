@@ -30,7 +30,7 @@ Common causes:
 - Missing or duplicate Start nodes.
 - Broken connections.
 - Invalid subagent graph.
-- Missing outgoing branch for reachable `if`/`approval` nodes.
+- Missing outgoing branch for reachable `condition`/`approval` nodes.
 
 ## Resume returns `Run ID not found`
 

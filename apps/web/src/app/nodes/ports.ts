@@ -1,7 +1,7 @@
 import {
     AGGREGATE_PORT_RADIUS,
     APPROVE_HANDLE,
-    IF_FALLBACK_HANDLE,
+    CONDITION_FALLBACK_HANDLE,
     INPUT_HANDLE,
     OUTPUT_HANDLE,
     REJECT_HANDLE,
@@ -9,15 +9,15 @@ import {
     SUBAGENT_TARGET_HANDLE
 } from '../constants';
 import {
-    getIfConditionPortTop,
-    getIfFallbackPortTop,
+    getConditionPortTop,
+    getConditionFallbackPortTop,
     getNodeHeaderCenterYOffset,
     getNodeHeaderPortTop,
     getNodeSecondaryPortTop,
-    shouldAggregateCollapsedIfPorts
+    shouldAggregateCollapsedConditionPorts
 } from '../canvas/geometry';
 import type { PortInteractions } from '../editor-host';
-import { getIfConditionHandle, getIfConditions } from '../graph/if-conditions';
+import { getConditionHandle, getConditions } from '../graph/conditions';
 import type { EditorNode } from '../types';
 
 export type CreatePort = (
@@ -94,12 +94,12 @@ export function renderPorts(node: EditorNode, el: { appendChild: (port: HTMLElem
         el.appendChild(portIn);
     }
 
-    if (node.type === 'if') {
-        const conditions = getIfConditions(node);
-        if (shouldAggregateCollapsedIfPorts(node)) {
+    if (node.type === 'condition') {
+        const conditions = getConditions(node);
+        if (shouldAggregateCollapsedConditionPorts(node)) {
             const aggregateConditionPort = createPort(
                 node.id,
-                getIfConditionHandle(0),
+                getConditionHandle(0),
                 'port-out port-condition port-condition-aggregate',
                 'Expand to connect',
                 getNodeHeaderCenterYOffset(node) - AGGREGATE_PORT_RADIUS,
@@ -111,7 +111,7 @@ export function renderPorts(node: EditorNode, el: { appendChild: (port: HTMLElem
             el.appendChild(
                 createPort(
                     node.id,
-                    IF_FALLBACK_HANDLE,
+                    CONDITION_FALLBACK_HANDLE,
                     'port-out port-condition-fallback',
                     'Fallback path',
                     getNodeSecondaryPortTop(node)
@@ -122,20 +122,20 @@ export function renderPorts(node: EditorNode, el: { appendChild: (port: HTMLElem
                 el.appendChild(
                     createPort(
                         node.id,
-                        getIfConditionHandle(index),
+                        getConditionHandle(index),
                         'port-out port-condition',
                         `Condition ${index + 1}`,
-                        getIfConditionPortTop(node, index)
+                        getConditionPortTop(node, index)
                     )
                 );
             });
             el.appendChild(
                 createPort(
                     node.id,
-                    IF_FALLBACK_HANDLE,
+                    CONDITION_FALLBACK_HANDLE,
                     'port-out port-condition-fallback',
                     'Fallback path',
-                    getIfFallbackPortTop(node)
+                    getConditionFallbackPortTop(node)
                 )
             );
         }

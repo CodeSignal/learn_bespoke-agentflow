@@ -11,10 +11,10 @@ export type Viewport = Point & {
     scale: number;
 };
 
-export type IfConditionOperator = 'equal' | 'contains';
+export type ConditionOperator = 'equal' | 'contains';
 
-export type IfCondition = {
-    operator: IfConditionOperator;
+export type Condition = {
+    operator: ConditionOperator;
     value: string;
 };
 
@@ -32,7 +32,7 @@ export type WorkflowNodeData = {
     prompt?: string;
     /** Single-condition string written by old versions; upgraded on load. */
     condition?: string;
-    conditions?: IfCondition[];
+    conditions?: Condition[];
     [key: string]: unknown;
 };
 

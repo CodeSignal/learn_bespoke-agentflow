@@ -1,11 +1,12 @@
 import type { WorkflowConnection } from '@agentflow/types';
-import { DEFAULT_APPROVAL_PROMPT, DEFAULT_IF_CONDITION, LEGACY_IF_TRUE_HANDLE } from '../constants';
+import { DEFAULT_APPROVAL_PROMPT, DEFAULT_CONDITION, LEGACY_CONDITION_TRUE_HANDLE } from '../constants';
 import type { AgentTools, EditorNode } from '../types';
-import { getIfConditionHandle, normalizeIfCondition } from './if-conditions';
+import { getConditionHandle, normalizeCondition } from './conditions';
 
 /**
  * Upgrades graphs saved by older versions, in place:
  * - `input` nodes become `approval` nodes;
+ * - `if` nodes become `condition` nodes;
  * - agent `tools` always has both boolean flags;
  * - a Condition node's single `condition` string becomes a `conditions` list;
  * - the Condition node's `true` handle becomes `condition-0`.
@@ -17,7 +18,7 @@ import { getIfConditionHandle, normalizeIfCondition } from './if-conditions';
  */
 export function upgradeLegacyGraph(nodes: EditorNode[], connections: WorkflowConnection[]): boolean {
     let updated = false;
-    const ifNodeIds = new Set<string>();
+    const conditionNodeIds = new Set<string>();
 
     nodes.forEach((node) => {
         if (node.type === 'input') {
@@ -26,6 +27,11 @@ export function upgradeLegacyGraph(nodes: EditorNode[], connections: WorkflowCon
             if (node.data.prompt === undefined) {
                 node.data.prompt = DEFAULT_APPROVAL_PROMPT;
             }
+            updated = true;
+        }
+
+        if (node.type === 'if') {
+            node.type = 'condition';
             updated = true;
         }
 
@@ -48,8 +54,8 @@ export function upgradeLegacyGraph(nodes: EditorNode[], connections: WorkflowCon
             }
         }
 
-        if (node.type === 'if') {
-            ifNodeIds.add(node.id);
+        if (node.type === 'condition') {
+            conditionNodeIds.add(node.id);
             if (!node.data) node.data = {};
             const before = JSON.stringify(node.data.conditions ?? null);
             const rawLegacyCondition = typeof node.data.condition === 'string' ? node.data.condition : '';
@@ -57,8 +63,8 @@ export function upgradeLegacyGraph(nodes: EditorNode[], connections: WorkflowCon
                 ? node.data.conditions
                 : 'condition' in node.data
                     ? [{ operator: 'contains', value: rawLegacyCondition }]
-                    : [{ ...DEFAULT_IF_CONDITION }];
-            node.data.conditions = rawConditions.map((condition) => normalizeIfCondition(condition));
+                    : [{ ...DEFAULT_CONDITION }];
+            node.data.conditions = rawConditions.map((condition) => normalizeCondition(condition));
             if (JSON.stringify(node.data.conditions) !== before) {
                 updated = true;
             }
@@ -70,9 +76,9 @@ export function upgradeLegacyGraph(nodes: EditorNode[], connections: WorkflowCon
     });
 
     connections.forEach((connection) => {
-        if (!ifNodeIds.has(connection.source)) return;
-        if (connection.sourceHandle === LEGACY_IF_TRUE_HANDLE) {
-            connection.sourceHandle = getIfConditionHandle(0);
+        if (!conditionNodeIds.has(connection.source)) return;
+        if (connection.sourceHandle === LEGACY_CONDITION_TRUE_HANDLE) {
+            connection.sourceHandle = getConditionHandle(0);
             updated = true;
         }
     });

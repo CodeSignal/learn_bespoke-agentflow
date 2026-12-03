@@ -1,7 +1,7 @@
 import type { WorkflowConnection } from '@agentflow/types';
 import { CONNECTION_DRAG_THRESHOLD_PX, INPUT_HANDLE, SUBAGENT_HANDLE, SUBAGENT_TARGET_HANDLE } from '../constants';
 import type { EditorHost } from '../editor-host';
-import { getIfConditionIndexFromHandle } from '../graph/if-conditions';
+import { getConditionIndexFromHandle } from '../graph/conditions';
 import {
     canNodeBecomeSubagentTarget,
     getConnectionValidationError,
@@ -14,7 +14,7 @@ import {
     getConnectionEndPoint,
     getConnectionStartPoint,
     getPathD,
-    shouldAggregateCollapsedIfPorts
+    shouldAggregateCollapsedConditionPorts
 } from './geometry';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -121,7 +121,7 @@ export class ConnectionsController {
 
     private startConnectionFrom(nodeId: string, handle: string, fallbackPoint: { x: number; y: number } | null): boolean {
         const sourceNode = this.host.store.nodes.find((candidate) => candidate.id === nodeId);
-        if (sourceNode && shouldAggregateCollapsedIfPorts(sourceNode) && getIfConditionIndexFromHandle(handle) !== null) {
+        if (sourceNode && shouldAggregateCollapsedConditionPorts(sourceNode) && getConditionIndexFromHandle(handle) !== null) {
             return false;
         }
         const startPoint = sourceNode

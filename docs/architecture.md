@@ -50,7 +50,7 @@ Closing a stream is not a cancel: reload recovery depends on the run continuing.
 
 The workflow engine supports:
 
-- Node types: `start`, `agent`, `if`, `approval`.
+- Node types: `start`, `agent`, `condition`, `approval`. Older saved graphs use `if` (and `input` for `approval`); both are converted on load.
 - Branching with condition handles (`condition-<index>`) and fallback (`false`).
 - Approval pause/resume semantics with `waitingForInput` and `currentNodeId`.
 - Subagent tool-delegation edges (`sourceHandle: "subagent"`) separate from execution edges.

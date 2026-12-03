@@ -1,4 +1,4 @@
-export type KnownNodeType = 'start' | 'agent' | 'if' | 'approval';
+export type KnownNodeType = 'start' | 'agent' | 'condition' | 'approval';
 
 /**
  * Known node types plus an open string so graphs saved by older versions

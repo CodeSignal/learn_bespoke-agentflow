@@ -1,13 +1,13 @@
 import type { WorkflowConnection } from '@agentflow/types';
 import {
-    DEFAULT_IF_CONDITION,
-    IF_CONDITION_HANDLE_PREFIX,
-    LEGACY_IF_TRUE_HANDLE
+    DEFAULT_CONDITION,
+    CONDITION_HANDLE_PREFIX,
+    LEGACY_CONDITION_TRUE_HANDLE
 } from '../constants';
-import type { EditorNode, IfCondition } from '../types';
+import type { EditorNode, Condition } from '../types';
 
-export function normalizeIfCondition(condition: unknown): IfCondition {
-    const asRecord = (typeof condition === 'object' && condition !== null) ? condition as Partial<IfCondition> : undefined;
+export function normalizeCondition(condition: unknown): Condition {
+    const asRecord = (typeof condition === 'object' && condition !== null) ? condition as Partial<Condition> : undefined;
     const candidateOperator = asRecord?.operator;
     const rawValue = asRecord?.value;
     return {
@@ -16,24 +16,24 @@ export function normalizeIfCondition(condition: unknown): IfCondition {
     };
 }
 
-export function getIfConditionHandle(index: number): string {
-    return `${IF_CONDITION_HANDLE_PREFIX}${index}`;
+export function getConditionHandle(index: number): string {
+    return `${CONDITION_HANDLE_PREFIX}${index}`;
 }
 
-export function getIfConditionIndexFromHandle(handle: string | undefined): number | null {
-    if (handle === LEGACY_IF_TRUE_HANDLE) return 0;
-    if (typeof handle !== 'string' || !handle.startsWith(IF_CONDITION_HANDLE_PREFIX)) return null;
-    const parsedIndex = Number.parseInt(handle.slice(IF_CONDITION_HANDLE_PREFIX.length), 10);
+export function getConditionIndexFromHandle(handle: string | undefined): number | null {
+    if (handle === LEGACY_CONDITION_TRUE_HANDLE) return 0;
+    if (typeof handle !== 'string' || !handle.startsWith(CONDITION_HANDLE_PREFIX)) return null;
+    const parsedIndex = Number.parseInt(handle.slice(CONDITION_HANDLE_PREFIX.length), 10);
     return Number.isInteger(parsedIndex) && parsedIndex >= 0 ? parsedIndex : null;
 }
 
 /** Returns the node's conditions, normalising them in place (always at least one). */
-export function getIfConditions(node: EditorNode): IfCondition[] {
+export function getConditions(node: EditorNode): Condition[] {
     if (!node.data) node.data = {};
     if (!Array.isArray(node.data.conditions) || node.data.conditions.length === 0) {
-        node.data.conditions = [{ ...DEFAULT_IF_CONDITION }];
+        node.data.conditions = [{ ...DEFAULT_CONDITION }];
     }
-    node.data.conditions = node.data.conditions.map((condition) => normalizeIfCondition(condition));
+    node.data.conditions = node.data.conditions.map((condition) => normalizeCondition(condition));
     return node.data.conditions;
 }
 
@@ -41,12 +41,12 @@ export function getIfConditions(node: EditorNode): IfCondition[] {
  * Removes one condition from the node and returns the connection list with the
  * removed branch dropped and the later branches re-indexed.
  */
-export function removeIfCondition(
+export function removeCondition(
     node: EditorNode,
     conditionIndex: number,
     connections: WorkflowConnection[]
 ): WorkflowConnection[] {
-    const conditions = getIfConditions(node);
+    const conditions = getConditions(node);
     if (conditions.length <= 1) return connections;
     if (!node.data) return connections;
 
@@ -57,7 +57,7 @@ export function removeIfCondition(
             return nextConnections;
         }
 
-        const sourceIndex = getIfConditionIndexFromHandle(connection.sourceHandle);
+        const sourceIndex = getConditionIndexFromHandle(connection.sourceHandle);
         if (sourceIndex === null) {
             nextConnections.push(connection);
             return nextConnections;
@@ -68,7 +68,7 @@ export function removeIfCondition(
         if (sourceIndex > conditionIndex) {
             nextConnections.push({
                 ...connection,
-                sourceHandle: getIfConditionHandle(sourceIndex - 1)
+                sourceHandle: getConditionHandle(sourceIndex - 1)
             });
             return nextConnections;
         }
