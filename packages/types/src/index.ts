@@ -11,6 +11,31 @@ export interface BaseNodeData {
   [key: string]: unknown;
 }
 
+export type ConditionOperator = 'equal' | 'contains';
+
+/** One branch test of a Condition node. */
+export interface Condition {
+  operator: ConditionOperator;
+  value: string;
+}
+
+export type AgentTools = Record<string, boolean>;
+
+/** The data fields each built-in node type uses. */
+export interface WorkflowNodeData extends BaseNodeData {
+  initialInput?: string;
+  agentName?: string;
+  systemPrompt?: string;
+  userPrompt?: string;
+  model?: string;
+  reasoningEffort?: string;
+  tools?: AgentTools;
+  prompt?: string;
+  /** Single-condition string written by old versions; upgraded on load. */
+  condition?: string;
+  conditions?: Condition[];
+}
+
 export interface WorkflowNode<TData extends BaseNodeData = BaseNodeData> {
   id: string;
   type: NodeType;
@@ -18,6 +43,9 @@ export interface WorkflowNode<TData extends BaseNodeData = BaseNodeData> {
   y: number;
   data?: TData;
 }
+
+/** A node whose data uses the built-in fields. */
+export type TypedWorkflowNode = WorkflowNode<WorkflowNodeData>;
 
 export interface WorkflowConnection {
   source: string;
@@ -28,6 +56,11 @@ export interface WorkflowConnection {
 
 export interface WorkflowGraph {
   nodes: WorkflowNode[];
+  connections: WorkflowConnection[];
+}
+
+export interface TypedWorkflowGraph {
+  nodes: TypedWorkflowNode[];
   connections: WorkflowConnection[];
 }
 
@@ -57,8 +90,18 @@ export interface WorkflowRunResult {
 }
 
 export interface WorkflowRunRecord {
+  /** 2 for records with the fields below marked "since 2"; absent on older records. */
+  formatVersion?: number;
   runId: string;
+  /** ISO time the run started. Since 2. */
+  startedAt?: string;
+  /** ISO time the run completed, failed or was cancelled; null while running or paused. Since 2. */
+  finishedAt?: string | null;
+  /** `workflowFingerprint()` of `workflow`, to match the run to a saved workflow. Since 2. */
+  workflowFingerprint?: string;
   workflow: WorkflowGraph;
+  /** Model id each agent node ran with, after aliases and the default model. Since 2. */
+  models?: Record<string, string>;
   logs: WorkflowLogEntry[];
   status: WorkflowStatus;
   /** Persisted for paused-run recovery across server restarts */
@@ -66,6 +109,18 @@ export interface WorkflowRunRecord {
   currentNodeId?: string | null;
   waitingForInput?: boolean;
 }
+
+export const RUN_RECORD_FORMAT_VERSION = 2;
+
+/** `data/workflow.json`: the workflow on the learner's canvas, saved by the editor. */
+export interface SavedWorkflowFile {
+  formatVersion: number;
+  savedAt: string;
+  fingerprint: string;
+  workflow: WorkflowGraph;
+}
+
+export const SAVED_WORKFLOW_FORMAT_VERSION = 1;
 
 export interface ApprovalInput {
   decision: 'approve' | 'reject';

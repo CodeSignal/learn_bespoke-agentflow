@@ -1,9 +1,8 @@
-import type { WorkflowConnection } from '@agentflow/types';
-import { APPROVE_HANDLE, CONDITION_FALLBACK_HANDLE, INPUT_HANDLE, REJECT_HANDLE, SUBAGENT_HANDLE } from '../constants';
-import type { EditorNode, WorkflowGraphPayload } from '../types';
-import { getConditionIndexFromHandle } from './conditions';
+import type { TypedWorkflowGraph, TypedWorkflowNode, WorkflowConnection } from '@agentflow/types';
+import { APPROVE_HANDLE, CONDITION_FALLBACK_HANDLE, INPUT_HANDLE, REJECT_HANDLE, SUBAGENT_HANDLE } from './handles.js';
+import { getConditionIndexFromHandle } from './conditions.js';
 
-export function isValidGraphInput(value: unknown): value is WorkflowGraphPayload {
+export function isValidGraphInput(value: unknown): value is TypedWorkflowGraph {
     if (!value || typeof value !== 'object') return false;
     const graph = value as { nodes?: unknown; connections?: unknown };
     if (!Array.isArray(graph.nodes) || !Array.isArray(graph.connections)) return false;
@@ -47,7 +46,7 @@ function isInputTargetHandle(handle: string | undefined): boolean {
 }
 
 export function getSubagentGraphValidationError(
-    nodes: EditorNode[],
+    nodes: TypedWorkflowNode[],
     connections: WorkflowConnection[]
 ): string | null {
     const subagentConnections = getSubagentConnections(connections);
@@ -135,7 +134,7 @@ export function getSubagentGraphValidationError(
 
 /** Validates adding `nextConnection` to `connections`. Returns a message, or null when allowed. */
 export function getConnectionValidationError(
-    nodes: EditorNode[],
+    nodes: TypedWorkflowNode[],
     connections: WorkflowConnection[],
     nextConnection: WorkflowConnection
 ): string | null {
@@ -176,7 +175,7 @@ export function getConnectionValidationError(
 }
 
 export function canNodeBecomeSubagentTarget(
-    nodes: EditorNode[],
+    nodes: TypedWorkflowNode[],
     connections: WorkflowConnection[],
     nodeId: string
 ): boolean {
@@ -211,7 +210,7 @@ export function canNodeBecomeSubagentTarget(
  * Run-readiness preflight. Returns the reason the workflow cannot run, or null.
  * The rules are documented in `apps/web/docs/run-readiness.md`.
  */
-export function getRunDisableReason(nodes: EditorNode[], connections: WorkflowConnection[]): string | null {
+export function getRunDisableReason(nodes: TypedWorkflowNode[], connections: WorkflowConnection[]): string | null {
     const startNodes = nodes.filter((node) => node.type === 'start');
     if (startNodes.length === 0) {
         return 'Add a Start node to run the workflow.';

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express, { type Express } from 'express';
 import type { WorkflowLLM } from '@agentflow/workflow-engine';
 import { createWorkflowRouter } from './routes/workflows.js';
@@ -7,7 +8,12 @@ import { RunStore } from './store/run-store.js';
 export interface CreateAppOptions {
   llm?: WorkflowLLM;
   runsDir: string;
+  /** Where `workflow.json` is saved. Defaults to the parent of `runsDir`. */
+  dataDir?: string;
   projectRoot: string;
+  runsToKeep?: WorkflowRouterOptions['runsToKeep'];
+  resolveModels?: WorkflowRouterOptions['resolveModels'];
+  now?: WorkflowRouterOptions['now'];
   maxSteps?: number;
   store?: RunStore;
   sseHeartbeatMs?: number;
@@ -31,7 +37,11 @@ export function createApp(options: CreateAppOptions): { app: Express; store: Run
       llm: options.llm,
       store,
       runsDir: options.runsDir,
+      dataDir: options.dataDir ?? path.dirname(options.runsDir),
       projectRoot: options.projectRoot,
+      runsToKeep: options.runsToKeep,
+      resolveModels: options.resolveModels,
+      now: options.now,
       maxSteps: options.maxSteps,
       sseHeartbeatMs: options.sseHeartbeatMs,
       preflight: options.preflight,

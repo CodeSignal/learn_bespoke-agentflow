@@ -4,7 +4,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { logger } from './logger.js';
-import { ConfigError, ConfigStore } from './llm/app-config.js';
+import { ConfigError, ConfigStore, resolveAgentModels } from './llm/app-config.js';
 import type { ConfigSnapshot } from './llm/app-config.js';
 import { ProviderRouterLLM } from './llm/router.js';
 import { restorePausedRuns } from './services/restore.js';
@@ -47,9 +47,14 @@ async function bootstrap() {
   const { app, store } = createApp({
     llm: llmService,
     runsDir: config.runsDir,
+    dataDir: config.dataDir,
     projectRoot: config.projectRoot,
     maxSteps: config.maxSteps,
     preflight: (graph) => llmService.preflight(graph),
+    resolveModels: (graph) => {
+      const current = readConfig(configStore);
+      return current ? resolveAgentModels(current, graph) : {};
+    },
     getPublicConfig: () => readConfig(configStore)?.toPublic(),
     getDefaultModel: () => readConfig(configStore)?.defaultModel
   });

@@ -7,9 +7,12 @@ This repository is an npm workspace monorepo:
 - `apps/server`: Express API + Vite middleware integration (`src/index.ts`).
 - `apps/web`: Vite frontend workflow editor (`src/app/workflow-editor.ts`).
 - `packages/types`: Shared TypeScript contracts.
+- `packages/workflow-graph`: Graph rules shared by the editor and the server (handles, conditions, legacy upgrades, run-readiness checks).
 - `packages/workflow-engine`: Reusable workflow runtime.
 - `design-system/`: Git submodule with UI tokens/components.
-- `data/runs/`: Runtime run snapshots (gitignored).
+- `data/runs/`: Runtime run snapshots (gitignored); the newest 20 are kept.
+- `data/workflow.json`: The learner's canvas, saved by the editor (gitignored).
+- `apps/server/src/report`: `npm run report`, the workflow and run report for an LLM grader.
 - `.config/config.json`: Provider/model definitions (committed); schema in `docs/configuration.md`.
 - `apps/server/src/llm`: provider router and adapters (OpenAI Agents SDK, Anthropic SDK).
 - `.config/default-workflow.json`: Optional startup workflow (gitignored).
@@ -24,6 +27,7 @@ Server routes:
 - `GET /api/run/:runId` (active/persisted run fetch)
 - `GET /api/config` (provider/model config)
 - `GET /api/default-workflow` (optional startup workflow)
+- `GET /api/workflow`, `PUT /api/workflow` (the saved canvas)
 
 ## Build, Test, and Development Commands
 
@@ -32,6 +36,7 @@ Server routes:
 - `npm run dev:web`: Run frontend-only Vite dev server.
 - `npm run build`: Build server and web app.
 - `npm run build:packages`: Build shared packages.
+- `npm run report`: Print the workflow and run report (build the server first).
 - `npm run lint`: Run ESLint.
 - `npm run typecheck`: Typecheck every workspace.
 - `npm test`: Build shared packages, then run Vitest in the engine, server and web workspaces.

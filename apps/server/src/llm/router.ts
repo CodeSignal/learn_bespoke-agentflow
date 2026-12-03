@@ -5,6 +5,7 @@ import type {
   AgentRespondOptions,
   AgentRuntimeEvent,
   AgentSubagentInvocation,
+  SubagentRuntimeEvent,
   AgentToolsConfig,
   WorkflowLLM
 } from '@agentflow/workflow-engine';
@@ -23,7 +24,7 @@ const ROOT_NODE_ID = '__root__';
 type AgentSpec = Pick<
   AgentInvocation,
   'systemPrompt' | 'model' | 'reasoningEffort' | 'tools' | 'subagents'
-> & { agentName: string };
+> & { agentName: string; nodeId: string };
 
 interface RunContext {
   snapshot: ConfigSnapshot;
@@ -120,7 +121,7 @@ export class ProviderRouterLLM implements WorkflowLLM {
 
   async respond(invocation: AgentInvocation, options?: AgentRespondOptions): Promise<string> {
     return this.runAgent(
-      { ...invocation, agentName: 'Workflow Agent' },
+      { ...invocation, agentName: 'Workflow Agent', nodeId: options?.parentNodeId || ROOT_NODE_ID },
       invocation.userContent,
       {
         snapshot: this.getSnapshot(),
@@ -192,7 +193,15 @@ export class ProviderRouterLLM implements WorkflowLLM {
       subagentTools: (spec.subagents ?? []).map((subagent) => this.toSubagentTool(subagent, context)),
       maxOutputTokens: model.maxOutputTokens,
       refusalFallback: model.refusalFallback,
-      signal: context.signal
+      signal: context.signal,
+      onWebSearch: (search) =>
+        context.onRuntimeEvent?.({
+          type: 'web_search',
+          parentNodeId: context.rootNodeId,
+          agentNodeId: spec.nodeId,
+          callId: context.parentCallId,
+          ...search
+        })
     });
   }
 
@@ -202,7 +211,7 @@ export class ProviderRouterLLM implements WorkflowLLM {
       name: toToolName(name, subagent.nodeId),
       description: buildSubagentToolDescription(subagent),
       run: async (input: string) => {
-        const event: AgentRuntimeEvent = {
+        const event: SubagentRuntimeEvent = {
           type: 'subagent_call_start',
           parentNodeId: parent.rootNodeId,
           subagentNodeId: subagent.nodeId,
@@ -211,14 +220,14 @@ export class ProviderRouterLLM implements WorkflowLLM {
           parentCallId: parent.parentCallId,
           depth: parent.depth + 1
         };
-        parent.onRuntimeEvent?.(event);
+        parent.onRuntimeEvent?.({ ...event, input });
         try {
-          const output = await this.runAgent({ ...subagent, agentName: name }, input, {
+          const output = await this.runAgent({ ...subagent, agentName: name, nodeId: subagent.nodeId }, input, {
             ...parent,
             depth: event.depth,
             parentCallId: event.callId
           });
-          parent.onRuntimeEvent?.({ ...event, type: 'subagent_call_end' });
+          parent.onRuntimeEvent?.({ ...event, type: 'subagent_call_end', output });
           return output;
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);

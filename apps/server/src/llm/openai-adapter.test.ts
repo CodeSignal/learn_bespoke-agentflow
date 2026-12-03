@@ -4,7 +4,7 @@ import { Usage } from '@openai/agents';
 import { OpenAIAdapter } from './openai-adapter.js';
 import type { AgentRequest } from './provider-adapter.js';
 
-type Reply = { text: string } | { tool: string; input: string };
+type Reply = { text: string; searches?: string[] } | { tool: string; input: string };
 
 /** A scripted model: the real Agents SDK runs the loop, only the model call is faked. */
 function fakeProvider(script: (request: ModelRequest, modelName: string) => Reply | Promise<Reply>) {
@@ -19,7 +19,17 @@ function fakeProvider(script: (request: ModelRequest, modelName: string) => Repl
           const reply = await script(request, name);
           const output: ModelResponse['output'] =
             'text' in reply
-              ? [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: reply.text }] }]
+              ? [
+                  // Hosted web searches arrive as items before the message, as the Responses API sends them.
+                  ...(reply.searches ?? []).map((query, index) => ({
+                    type: 'hosted_tool_call' as const,
+                    id: `ws_${index}`,
+                    name: 'web_search_call',
+                    status: 'completed',
+                    providerData: { action: { type: 'search', query } }
+                  })),
+                  { type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: reply.text }] }
+                ]
               : [
                   {
                     type: 'function_call',
@@ -65,6 +75,17 @@ describe('OpenAIAdapter', () => {
     expect(requests[0].request.systemInstructions).toBe('Be brief.');
     expect(requests[0].request.modelSettings.reasoning?.effort).toBe('low');
     expect(requests[0].request.tools.map((tool) => tool.name)).toEqual(['web_search']);
+  });
+
+  it('reports the hosted web searches the model ran', async () => {
+    const { provider } = fakeProvider(() => ({ text: 'found it', searches: ['agentflow docs', 'agentflow license'] }));
+    const adapter = new OpenAIAdapter({ apiKey: 'test', modelProvider: provider });
+    const searches: unknown[] = [];
+
+    const output = await adapter.run({ ...baseRequest, webSearch: true, onWebSearch: (search) => searches.push(search) });
+
+    expect(output).toBe('found it');
+    expect(searches).toEqual([{ query: 'agentflow docs' }, { query: 'agentflow license' }]);
   });
 
   it('exposes subagents as function tools and feeds their answers back to the model', async () => {

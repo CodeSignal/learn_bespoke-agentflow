@@ -1,12 +1,12 @@
 import type { WorkflowConnection } from '@agentflow/types';
 import { CONNECTION_DRAG_THRESHOLD_PX, INPUT_HANDLE, SUBAGENT_HANDLE, SUBAGENT_TARGET_HANDLE } from '../constants';
 import type { EditorHost } from '../editor-host';
-import { getConditionIndexFromHandle } from '../graph/conditions';
 import {
     canNodeBecomeSubagentTarget,
+    getConditionIndexFromHandle,
     getConnectionValidationError,
     getSubagentTargetIds
-} from '../graph/validation';
+} from '@agentflow/workflow-graph';
 import { getNodeAccessibleName } from '../nodes/node-view';
 import { isTargetPortHandle } from '../nodes/ports';
 import type { ConnectionStart } from '../types';

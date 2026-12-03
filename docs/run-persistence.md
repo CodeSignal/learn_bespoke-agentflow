@@ -1,18 +1,46 @@
 # Run Persistence and Recovery
 
-Runs are persisted as JSON records in `data/runs/`.
+The server keeps two kinds of files in `data/` (gitignored):
 
-## File Naming
+- `data/workflow.json`: the workflow on the learner's canvas, saved by the editor.
+- `data/runs/`: one JSON record per run.
 
-- Pattern: `run_<runId>.json`
-- `runId` is a random UUID. Records written by older versions use a numeric timestamp and remain readable.
+`npm run report` turns both into a plain-text report (see [Report](./report.md)).
 
-## Persisted Record Shape
+## Saved Workflow
+
+The editor saves the canvas to the browser's localStorage and, when the workflow changed, to the server with `PUT /api/workflow`. The server validates the graph and writes:
 
 ```json
 {
+  "formatVersion": 1,
+  "savedAt": "2026-12-03T12:44:02.118Z",
+  "fingerprint": "4be1c0d2a9f3",
+  "workflow": { "nodes": [], "connections": [] }
+}
+```
+
+- `fingerprint`: `workflowFingerprint()` of the workflow (`apps/server/src/services/fingerprint.ts`): the first 12 hex characters of a SHA-256 over the nodes' ids, types and data and the connections. Positions, `collapsed`, and the order of nodes, connections and keys are ignored, and legacy shapes are upgraded first, so moving a node or reloading an old file keeps the fingerprint.
+
+On load, the editor uses the first of: the server's saved workflow (`GET /api/workflow`), the one in localStorage, then `.config/default-workflow.json`.
+
+## Run Files
+
+- Pattern: `<start time>_<runId>.json`, for example `2026-12-03T12-44-02-118Z_3f0c2a6e-8a44-4f0e-9c38-0a1f2f6f6f51.json`. The start time is ISO 8601 with `:` and `.` replaced by `-`, so a directory listing is in run order.
+- Records written before version 2 are named `run_<runId>.json`. They stay readable; a resumed legacy run is saved under the new name and the old file is removed.
+- `runId` is a random UUID (letters, digits, `-` and `_`, at most 64 characters).
+
+## Record Shape (format version 2)
+
+```json
+{
+  "formatVersion": 2,
   "runId": "3f0c2a6e-8a44-4f0e-9c38-0a1f2f6f6f51",
+  "startedAt": "2026-12-03T12:44:02.118Z",
+  "finishedAt": "2026-12-03T12:44:31.540Z",
+  "workflowFingerprint": "4be1c0d2a9f3",
   "workflow": { "nodes": [], "connections": [] },
+  "models": { "agent-1": "gpt-6-luna" },
   "logs": [],
   "status": "completed",
   "state": {},
@@ -23,10 +51,15 @@ Runs are persisted as JSON records in `data/runs/`.
 
 Fields:
 
+- `formatVersion`: `2`. Absent on older records, which lack the fields marked "since 2".
+- `startedAt`: when the run started (since 2).
+- `finishedAt`: when it completed, failed or was cancelled; `null` while running or paused (since 2).
+- `workflowFingerprint`: fingerprint of `workflow`, to compare a run with the saved workflow (since 2).
 - `workflow`: graph that actually ran.
-- `logs`: ordered runtime log entries.
+- `models`: model id each agent node ran with, after aliases and the default model (since 2).
+- `logs`: ordered runtime log entries (see [Workflow Semantics](./workflow-semantics.md)).
 - `status`: current/terminal status.
-- `state`: engine internal state snapshot.
+- `state`: engine internal state snapshot. `state.previous_output` holds the final output of a completed run.
 - `currentNodeId`: active node when paused/running.
 - `waitingForInput`: approval wait flag.
 
@@ -40,7 +73,11 @@ Records are saved after:
 - `POST /api/resume-stream`
 - `POST /api/cancel` (for a paused run; a running run is saved by the request that drives it)
 
-Records are written to a temporary file and renamed, so a crash cannot leave a truncated record. Persistence is best-effort; save failures are logged server-side.
+Files are written to a temporary file and renamed, so a crash cannot leave a truncated record. Persistence is best-effort; save failures are logged server-side.
+
+## Retention
+
+After each save the server keeps the newest 20 runs (by start time) and deletes older ones. A paused run is never deleted, since the learner can still resume it. This keeps `data/` within the Learn session save budget.
 
 ## Active In-memory Runs
 
@@ -55,7 +92,7 @@ Server keeps a map of active `WorkflowEngine` instances.
 `GET /api/run/:runId` lookup order:
 
 1. In-memory active run (if still running/paused).
-2. Persisted file from `data/runs/`.
+2. Persisted file from `data/runs/`, under either name.
 
 If both missing, API returns `404`.
 
@@ -84,6 +121,5 @@ To abandon a paused run instead of answering it, cancel it (`POST /api/cancel`, 
 
 ## Data Hygiene
 
-- `data/runs/` is gitignored and can grow quickly.
-- Remove stale run files periodically in local environments.
-- Do not commit run data to source control.
+- `data/` is gitignored. Do not commit run data or saved workflows.
+- Retention bounds `data/runs/`.

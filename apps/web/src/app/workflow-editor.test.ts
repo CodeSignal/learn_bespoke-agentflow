@@ -91,6 +91,7 @@ beforeEach(() => {
   fetchRoute = (url) => {
     if (url === '/api/config') return json({});
     if (url === '/api/default-workflow') return json({ error: 'No default workflow found' }, 404);
+    if (url === '/api/workflow') return json({ error: 'No saved workflow' }, 404);
     return json({ error: `unexpected request to ${url}` }, 500);
   };
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => Promise.resolve(fetchRoute(url, init))));
@@ -113,6 +114,50 @@ describe('WorkflowEditor start-up', () => {
     const describedBy = runButton.getAttribute('aria-describedby') as string;
     expect(document.getElementById(describedBy)?.textContent).toBe('Connect Start to another node before running.');
     expect((document.getElementById('btn-cancel-run') as HTMLElement).style.display).toBe('none');
+  });
+
+  it('prefers the workflow the server saved over the one in browser storage', async () => {
+    const serverGraph = savedGraph();
+    serverGraph.nodes[1].data = agentData({ agentName: 'From server' });
+    fetchRoute = (url) => {
+      if (url === '/api/config') return json({});
+      if (url === '/api/workflow') return json({ formatVersion: 1, savedAt: 'x', fingerprint: 'y', workflow: serverGraph });
+      return json({}, 404);
+    };
+    const browserGraph = savedGraph();
+    browserGraph.nodes[1].data = agentData({ agentName: 'From browser' });
+
+    const editor = await createEditor(browserGraph);
+    expect(editor.store.nodes[1].data?.agentName).toBe('From server');
+  });
+
+  it('saves the canvas to the server, once per change', async () => {
+    const saves: unknown[] = [];
+    fetchRoute = (url, init) => {
+      if (url === '/api/config') return json({});
+      if (url === '/api/workflow' && init?.method === 'PUT') {
+        saves.push(JSON.parse(String(init.body)));
+        return json({ savedAt: 'x', fingerprint: 'y' });
+      }
+      return json({}, 404);
+    };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const editor = await createEditor(savedGraph());
+    expect(saves).toEqual([{ workflow: savedGraph() }]);
+
+    editor.addNode('approval', 500, 100);
+    await flushSave();
+    expect(saves).toHaveLength(2);
+    expect((saves[1] as { workflow: WorkflowGraphPayload }).workflow.nodes.map((node) => node.type)).toEqual([
+      'start',
+      'agent',
+      'agent',
+      'approval'
+    ]);
+
+    editor.scheduleSave();
+    await flushSave();
+    expect(saves).toHaveLength(2);
   });
 
   it('restores a saved workflow, its prompt, and enables Run', async () => {

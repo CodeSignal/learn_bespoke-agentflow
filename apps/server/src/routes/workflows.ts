@@ -3,10 +3,13 @@ import path from 'node:path';
 import type { Request, Response, Router } from 'express';
 import { Router as createRouter } from 'express';
 import type { WorkflowGraph, WorkflowLogEntry, WorkflowRunRecord, WorkflowRunResult } from '@agentflow/types';
+import { RUN_RECORD_FORMAT_VERSION } from '@agentflow/types';
 import type { WorkflowLLM } from '@agentflow/workflow-engine';
 import { WorkflowEngine, validateWorkflowGraph } from '@agentflow/workflow-engine';
-import type { RunStore } from '../store/run-store.js';
-import { isValidRunId, readRunRecord, saveRunRecord } from '../services/persistence.js';
+import type { RunMeta, RunStore } from '../store/run-store.js';
+import { workflowFingerprint } from '../services/fingerprint.js';
+import { DEFAULT_RUNS_TO_KEEP, isValidRunId, pruneRunRecords, readRunRecord, saveRunRecord } from '../services/persistence.js';
+import { readSavedWorkflow, saveWorkflow } from '../services/workflow-file.js';
 import { logger } from '../logger.js';
 
 const DEFAULT_SSE_HEARTBEAT_MS = 15_000;
@@ -15,7 +18,14 @@ export interface WorkflowRouterOptions {
   llm?: WorkflowLLM;
   store: RunStore;
   runsDir: string;
+  /** Where `workflow.json` is saved (`data/`). */
+  dataDir: string;
   projectRoot: string;
+  /** Run files kept on disk. Default 20. */
+  runsToKeep?: number;
+  /** Model id each agent node of `graph` will run with. */
+  resolveModels?: (graph: WorkflowGraph) => Record<string, string>;
+  now?: () => Date;
   maxSteps?: number;
   /**
    * Checks that a graph can run (models configured, provider keys present).
@@ -49,7 +59,9 @@ function isResumeInput(input: unknown): input is string | Record<string, unknown
 }
 
 export function createWorkflowRouter(options: WorkflowRouterOptions): Router {
-  const { llm, store, runsDir, projectRoot, maxSteps } = options;
+  const { llm, store, runsDir, dataDir, projectRoot, maxSteps } = options;
+  const now = options.now ?? (() => new Date());
+  const runsToKeep = options.runsToKeep ?? DEFAULT_RUNS_TO_KEEP;
   const heartbeatMs = options.sseHeartbeatMs ?? DEFAULT_SSE_HEARTBEAT_MS;
   const router = createRouter();
 
@@ -59,9 +71,17 @@ export function createWorkflowRouter(options: WorkflowRouterOptions): Router {
   });
 
   const persist = async (engine: WorkflowEngine, result: WorkflowRunResult): Promise<void> => {
+    const workflow = engine.getGraph();
+    const meta = store.getMeta(result.runId);
+    const finished = result.status === 'completed' || result.status === 'failed' || result.status === 'cancelled';
     const record: WorkflowRunRecord = {
+      formatVersion: RUN_RECORD_FORMAT_VERSION,
       runId: result.runId,
-      workflow: engine.getGraph(),
+      startedAt: meta?.startedAt ?? result.logs[0]?.timestamp ?? now().toISOString(),
+      finishedAt: finished ? now().toISOString() : null,
+      workflowFingerprint: meta?.workflowFingerprint ?? workflowFingerprint(workflow),
+      workflow,
+      models: meta?.models ?? {},
       logs: result.logs,
       status: result.status,
       state: result.state,
@@ -70,6 +90,7 @@ export function createWorkflowRouter(options: WorkflowRouterOptions): Router {
     };
     try {
       await saveRunRecord(runsDir, record);
+      await pruneRunRecords(runsDir, runsToKeep);
     } catch (error) {
       logger.error('Failed to persist run result', error);
     }
@@ -121,7 +142,12 @@ export function createWorkflowRouter(options: WorkflowRouterOptions): Router {
 
   const startEngine = (graph: WorkflowGraph): WorkflowEngine => {
     const engine = new WorkflowEngine(graph, { llm, maxSteps, defaultModel: options.getDefaultModel?.() });
-    store.add(engine);
+    const meta: RunMeta = {
+      startedAt: now().toISOString(),
+      workflowFingerprint: workflowFingerprint(engine.getGraph()),
+      models: options.resolveModels?.(engine.getGraph()) ?? {}
+    };
+    store.add(engine, meta);
     store.tryLock(engine.getRunId());
     return engine;
   };
@@ -304,6 +330,37 @@ export function createWorkflowRouter(options: WorkflowRouterOptions): Router {
       throw error;
     }
   };
+
+  router.get('/workflow', async (_req: Request, res: Response) => {
+    try {
+      const saved = await readSavedWorkflow(dataDir);
+      if (!saved) {
+        res.status(404).json({ error: 'No saved workflow' });
+        return;
+      }
+      res.json(saved);
+    } catch (error) {
+      const message = errorMessage(error);
+      logger.error('Failed to read the saved workflow', message);
+      res.status(500).json({ error: 'Failed to read the saved workflow', details: message });
+    }
+  });
+
+  router.put('/workflow', async (req: Request, res: Response) => {
+    const validation = validateWorkflowGraph((req.body as { workflow?: unknown } | undefined)?.workflow);
+    if (!validation.ok) {
+      res.status(400).json({ error: 'Invalid workflow graph payload', details: validation.errors });
+      return;
+    }
+    try {
+      const saved = await saveWorkflow(dataDir, validation.graph, now);
+      res.json({ savedAt: saved.savedAt, fingerprint: saved.fingerprint });
+    } catch (error) {
+      const message = errorMessage(error);
+      logger.error('Failed to save the workflow', message);
+      res.status(500).json({ error: 'Failed to save the workflow', details: message });
+    }
+  });
 
   router.get('/default-workflow', async (_req: Request, res: Response) => {
     try {

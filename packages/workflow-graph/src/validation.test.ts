@@ -1,17 +1,16 @@
-import type { WorkflowConnection } from '@agentflow/types';
+import type { TypedWorkflowNode, WorkflowConnection } from '@agentflow/types';
 import { describe, expect, it } from 'vitest';
 
-import type { EditorNode } from '../types';
 import {
   canNodeBecomeSubagentTarget,
   getConnectionValidationError,
   getRunDisableReason,
   getSubagentGraphValidationError,
   isValidGraphInput
-} from './validation';
+} from './validation.js';
 
-const node = (id: string, type: string, data: EditorNode['data'] = {}): EditorNode => ({ id, type, x: 0, y: 0, data });
-const agent = (id: string, subagents = false): EditorNode =>
+const node = (id: string, type: string, data: TypedWorkflowNode['data'] = {}): TypedWorkflowNode => ({ id, type, x: 0, y: 0, data });
+const agent = (id: string, subagents = false): TypedWorkflowNode =>
   node(id, 'agent', { tools: { web_search: false, subagents } });
 const edge = (source: string, target: string, sourceHandle = 'output', targetHandle: string | undefined = 'input'): WorkflowConnection =>
   ({ source, target, sourceHandle, targetHandle });

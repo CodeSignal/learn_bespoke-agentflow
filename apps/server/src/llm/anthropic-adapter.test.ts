@@ -125,6 +125,33 @@ describe('AnthropicAdapter', () => {
     expect(JSON.stringify(bodies[1].messages)).toContain('toolu_1');
   });
 
+  it('reports the web searches of every reply, not only the last', async () => {
+    const search = (query: string, id: string) => ({ type: 'server_tool_use', id, name: 'web_search', input: { query } });
+    const { client } = fakeClient((_body, call) =>
+      call === 1
+        ? {
+            content: [
+              search('first query', 'srvtoolu_1'),
+              { type: 'tool_use', id: 'toolu_1', name: 'helper', input: { input: 'check' } }
+            ],
+            stop_reason: 'tool_use'
+          }
+        : { content: [search('second query', 'srvtoolu_2'), { type: 'text', text: 'done' }], stop_reason: 'end_turn' }
+    );
+    const adapter = new AnthropicAdapter({ apiKey: 'unused', client });
+    const searches: unknown[] = [];
+
+    const output = await adapter.run({
+      ...baseRequest,
+      webSearch: true,
+      subagentTools: [{ name: 'helper', description: 'helps', run: async () => 'checked' }],
+      onWebSearch: (entry) => searches.push(entry)
+    });
+
+    expect(output).toBe('done');
+    expect(searches).toEqual([{ query: 'first query' }, { query: 'second query' }]);
+  });
+
   it('replaces an empty user message, which the API would reject', async () => {
     const { client, bodies } = fakeClient(() => text('ok'));
     await new AnthropicAdapter({ apiKey: 'unused', client }).run({ ...baseRequest, userContent: '  ' });

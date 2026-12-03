@@ -17,6 +17,9 @@
     "paths": {
       "@agentflow/types": [
         "../../packages/types/src/index.ts"
+      ],
+      "@agentflow/workflow-graph": [
+        "../../packages/workflow-graph/src/index.ts"
       ]
     },
     "declaration": false,

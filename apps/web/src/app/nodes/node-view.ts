@@ -8,8 +8,11 @@ import {
     TOOLS_CONFIG
 } from '../constants';
 import type { EditorHost } from '../editor-host';
-import { getConditions } from '../graph/conditions';
-import { canNodeBecomeSubagentTarget, isSubagentTargetNode } from '../graph/validation';
+import {
+    canNodeBecomeSubagentTarget,
+    getConditions,
+    isSubagentTargetNode
+} from '@agentflow/workflow-graph';
 import { escapeHtml } from '../markdown';
 import type { EditorNode, WorkflowNodeData } from '../types';
 import type { NodeForms } from './node-forms';

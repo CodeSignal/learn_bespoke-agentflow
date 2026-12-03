@@ -16,7 +16,7 @@ import {
     SUBAGENT_HANDLE,
     SUBAGENT_PORT_MIN_TOP
 } from '../constants';
-import { getConditionIndexFromHandle, getConditions } from '../graph/conditions';
+import { getConditionIndexFromHandle, getConditions } from '@agentflow/workflow-graph';
 import type { EditorNode, Point } from '../types';
 
 // Port and connection positions are measured from the rendered node when it is

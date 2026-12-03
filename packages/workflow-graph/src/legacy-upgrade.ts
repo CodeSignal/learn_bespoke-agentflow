@@ -1,7 +1,6 @@
-import type { WorkflowConnection } from '@agentflow/types';
-import { DEFAULT_APPROVAL_PROMPT, DEFAULT_CONDITION, LEGACY_CONDITION_TRUE_HANDLE } from '../constants';
-import type { AgentTools, EditorNode } from '../types';
-import { getConditionHandle, normalizeCondition } from './conditions';
+import type { AgentTools, TypedWorkflowNode, WorkflowConnection } from '@agentflow/types';
+import { DEFAULT_APPROVAL_PROMPT, DEFAULT_CONDITION, LEGACY_CONDITION_TRUE_HANDLE } from './handles.js';
+import { getConditionHandle, normalizeCondition } from './conditions.js';
 
 /**
  * Upgrades graphs saved by older versions, in place:
@@ -16,7 +15,7 @@ import { getConditionHandle, normalizeCondition } from './conditions';
  *
  * @returns true only when something actually changed.
  */
-export function upgradeLegacyGraph(nodes: EditorNode[], connections: WorkflowConnection[]): boolean {
+export function upgradeLegacyGraph(nodes: TypedWorkflowNode[], connections: WorkflowConnection[]): boolean {
     let updated = false;
     const conditionNodeIds = new Set<string>();
 

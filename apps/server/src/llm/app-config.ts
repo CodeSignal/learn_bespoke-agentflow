@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { WorkflowGraph } from '@agentflow/types';
 
 export type ProviderType = 'openai' | 'anthropic';
 export type OpenAiApi = 'responses' | 'chat_completions';
@@ -293,4 +294,18 @@ export class ConfigStore {
     this.cached = { mtimeMs, snapshot };
     return snapshot;
   }
+}
+
+/**
+ * The model id each agent node of `graph` runs with, after aliases and the
+ * default model. Nodes whose model cannot be resolved are left out.
+ */
+export function resolveAgentModels(snapshot: ConfigSnapshot, graph: WorkflowGraph): Record<string, string> {
+  const models: Record<string, string> = {};
+  for (const node of graph.nodes) {
+    if (node.type !== 'agent') continue;
+    const lookup = snapshot.lookup(typeof node.data?.model === 'string' ? node.data.model : undefined);
+    if (lookup.ok) models[node.id] = lookup.resolved.model.id;
+  }
+  return models;
 }

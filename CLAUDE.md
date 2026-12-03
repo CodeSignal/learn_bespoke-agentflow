@@ -14,6 +14,7 @@ The UI's `Condition` node is runtime node type `"condition"`. Workflows and run 
 | Package | Purpose |
 | --- | --- |
 | `packages/types` | Shared TypeScript contracts (`WorkflowGraph`, `WorkflowRunResult`, etc.) |
+| `packages/workflow-graph` | Graph rules shared by editor and server (handles, conditions, legacy upgrades, `getRunDisableReason`) |
 | `packages/workflow-engine` | Runtime executor (`WorkflowEngine`, `WorkflowLLM`) |
 | `apps/server` | Express API + Vite middleware/static hosting |
 | `apps/web` | Vite SPA editor (`WorkflowEditor`) |
@@ -29,6 +30,8 @@ The UI's `Condition` node is runtime node type `"condition"`. Workflows and run 
 - `GET /api/run/:runId`
 - `GET /api/config`
 - `GET /api/default-workflow`
+- `GET /api/workflow`
+- `PUT /api/workflow`
 
 ## Common Commands
 
@@ -40,6 +43,7 @@ npm run build:packages
 npm run lint
 npm run typecheck
 npm test
+npm run report   # after npm run build:server
 
 npm --workspace apps/web run test
 npm --workspace apps/server run test
@@ -58,14 +62,17 @@ Resume follows equivalent streaming path through `POST /api/resume-stream`.
 
 ## Persistence
 
-Each run/resume operation persists `data/runs/run_<runId>.json` with:
+Each run/resume operation persists `data/runs/<start time>_<runId>.json` (format version 2; older records are `run_<runId>.json`) with:
 
-- workflow graph
-- logs
+- workflow graph, its fingerprint, and the model each agent ran with
+- start and finish times
+- logs (including subagent calls and web searches)
 - status
 - state snapshot
 - `currentNodeId`
 - `waitingForInput`
+
+The newest 20 runs are kept; paused runs are never deleted. The editor also saves the canvas to `data/workflow.json` (`PUT /api/workflow`) and loads it first. `npm run report` (`apps/server/src/report`) turns both into the text an LLM grader reads; see `docs/report.md`.
 
 ## Paused-run restoration
 
@@ -104,6 +111,7 @@ git submodule update --init --recursive
 - `docs/api.md`
 - `docs/workflow-semantics.md`
 - `docs/run-persistence.md`
+- `docs/report.md`
 - `docs/configuration.md`
 - `docs/troubleshooting.md`
 - `apps/web/docs/run-readiness.md`

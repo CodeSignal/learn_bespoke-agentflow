@@ -3,7 +3,7 @@ import type { ModelProvider, ModelSettings, Tool } from '@openai/agents';
 import { z } from 'zod';
 import type { OpenAiApi } from './app-config.js';
 import { MAX_AGENT_TURNS, SUBAGENT_INPUT_DESCRIPTION } from './provider-adapter.js';
-import type { AgentRequest, ProviderAdapter } from './provider-adapter.js';
+import type { AgentRequest, ProviderAdapter, WebSearchActivity } from './provider-adapter.js';
 
 type ReasoningEffort = NonNullable<NonNullable<ModelSettings['reasoning']>['effort']>;
 
@@ -19,6 +19,26 @@ function toTextOutput(finalOutput: unknown): string {
   if (typeof finalOutput === 'string') return finalOutput.trim();
   if (finalOutput === undefined || finalOutput === null) return 'Model returned no text output.';
   return JSON.stringify(finalOutput);
+}
+
+/**
+ * Reads the hosted web searches from a run's items. The SDK turns each
+ * Responses API `web_search_call` into a `hosted_tool_call` item whose
+ * `providerData.action` is a search (`query`), an opened page or a find in a
+ * page (`url`).
+ */
+export function collectWebSearches(items: ReadonlyArray<{ rawItem?: unknown }>): WebSearchActivity[] {
+  const searches: WebSearchActivity[] = [];
+  for (const item of items) {
+    const raw = item.rawItem as { type?: unknown; name?: unknown; providerData?: { action?: unknown } } | undefined;
+    if (raw?.type !== 'hosted_tool_call' || raw.name !== 'web_search_call') continue;
+    const action = (raw.providerData?.action ?? {}) as { query?: unknown; url?: unknown };
+    searches.push({
+      ...(typeof action.query === 'string' && action.query ? { query: action.query } : {}),
+      ...(typeof action.url === 'string' && action.url ? { url: action.url } : {})
+    });
+  }
+  return searches;
 }
 
 /**
@@ -82,6 +102,9 @@ export class OpenAIAdapter implements ProviderAdapter {
       maxTurns: MAX_AGENT_TURNS,
       signal: request.signal
     });
+    if (request.onWebSearch) {
+      for (const search of collectWebSearches(result.newItems)) request.onWebSearch(search);
+    }
     return toTextOutput(result.finalOutput);
   }
 }

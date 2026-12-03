@@ -12,6 +12,7 @@ function positiveNumber(raw: string | undefined, fallback: number): number {
 
 export const config = {
   port: Number(process.env.PORT ?? 3000),
+  dataDir: path.resolve(PROJECT_ROOT, 'data'),
   runsDir: path.resolve(PROJECT_ROOT, 'data', 'runs'),
   projectRoot: PROJECT_ROOT,
   /** Node executions allowed per run or resume before a loop is stopped. */

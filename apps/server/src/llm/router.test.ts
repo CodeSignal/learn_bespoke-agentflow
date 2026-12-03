@@ -135,6 +135,34 @@ describe('ProviderRouterLLM', () => {
     expect(events.every((event) => event.parentNodeId === 'node_1')).toBe(true);
     expect(events[1].parentCallId).toBe(events[0].callId);
     expect(events[2].callId).toBe(events[1].callId);
+    // Start events carry the task the parent wrote, end events the subagent's answer.
+    expect(events[0]).toMatchObject({ input: 'task for subagent_researcher_node_2' });
+    expect(events[2]).toMatchObject({ output: 'openai:task for subagent_checker_node_3' });
+    expect(events[3]).toMatchObject({ output: 'anthropic[openai:task for subagent_checker_node_3]' });
+  });
+
+  it('reports web searches with the agent that ran them', async () => {
+    const events: AgentRuntimeEvent[] = [];
+    const { router } = setup(allKeys, async (_providerId, request) => {
+      request.onWebSearch?.({ query: `${request.agentName} search` });
+      if (request.subagentTools.length > 0) await request.subagentTools[0].run('dig');
+      return 'ok';
+    });
+
+    await router.respond(
+      invocation('gpt-a', {
+        tools: { web_search: true, subagents: true },
+        subagents: [{ nodeId: 'node_2', agentName: 'Digger', systemPrompt: 'dig', model: 'claude-a' }]
+      }),
+      { parentNodeId: 'node_1', onRuntimeEvent: (event) => events.push(event) }
+    );
+
+    const searches = events.filter((event) => event.type === 'web_search');
+    const subagentCall = events.find((event) => event.type === 'subagent_call_start');
+    expect(searches).toEqual([
+      { type: 'web_search', parentNodeId: 'node_1', agentNodeId: 'node_1', callId: undefined, query: 'Workflow Agent search' },
+      { type: 'web_search', parentNodeId: 'node_1', agentNodeId: 'node_2', callId: subagentCall?.callId, query: 'Digger search' }
+    ]);
   });
 
   it('reports a failed subagent call and lets the error reach the parent', async () => {

@@ -1,4 +1,4 @@
-import type { Condition, ToolConfig } from './types';
+import type { ToolConfig } from './types';
 
 export const EXPANDED_NODE_WIDTH = 420;
 /** Fallback width when a node has not been mounted yet. */
@@ -28,16 +28,19 @@ export const DEFAULT_MODEL_LABELS: Record<string, string> = {
     'gpt-6-luna': 'GPT-6 Luna'
 };
 
-export const CONDITION_HANDLE_PREFIX = 'condition-';
-export const CONDITION_FALLBACK_HANDLE = 'false';
-/** Handle used by graphs saved before multi-condition nodes existed. */
-export const LEGACY_CONDITION_TRUE_HANDLE = 'true';
-export const SUBAGENT_HANDLE = 'subagent';
-export const SUBAGENT_TARGET_HANDLE = 'subagent-target';
-export const INPUT_HANDLE = 'input';
-export const OUTPUT_HANDLE = 'output';
-export const APPROVE_HANDLE = 'approve';
-export const REJECT_HANDLE = 'reject';
+export {
+    APPROVE_HANDLE,
+    CONDITION_FALLBACK_HANDLE,
+    CONDITION_HANDLE_PREFIX,
+    DEFAULT_APPROVAL_PROMPT,
+    DEFAULT_CONDITION,
+    INPUT_HANDLE,
+    LEGACY_CONDITION_TRUE_HANDLE,
+    OUTPUT_HANDLE,
+    REJECT_HANDLE,
+    SUBAGENT_HANDLE,
+    SUBAGENT_TARGET_HANDLE
+} from '@agentflow/workflow-graph';
 
 export const CONDITION_PORT_BASE_TOP = 45;
 export const CONDITION_PORT_STEP = 30;
@@ -56,8 +59,6 @@ export const CONDITION_OPERATORS = [
     { value: 'equal', label: 'Equal' },
     { value: 'contains', label: 'Contains' }
 ];
-export const DEFAULT_CONDITION: Condition = { operator: 'equal', value: '' };
-export const DEFAULT_APPROVAL_PROMPT = 'Review and approve this step.';
 
 export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 2;

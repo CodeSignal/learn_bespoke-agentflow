@@ -2,7 +2,8 @@ import type { WorkflowLLM } from '@agentflow/workflow-engine';
 import { WorkflowEngine } from '@agentflow/workflow-engine';
 import { logger } from '../logger.js';
 import type { RunStore } from '../store/run-store.js';
-import { isValidRunId, listRunRecords } from './persistence.js';
+import { workflowFingerprint } from './fingerprint.js';
+import { isValidRunId, listRunRecords, runStartTimeMs } from './persistence.js';
 
 export interface RestoreOptions {
   runsDir: string;
@@ -32,7 +33,8 @@ export async function restorePausedRuns(options: RestoreOptions): Promise<number
   }
 
   let restored = 0;
-  for (const { record, modifiedAtMs } of stored) {
+  for (const entry of stored) {
+    const { record, modifiedAtMs } = entry;
     const isResumable =
       isValidRunId(record.runId) &&
       record.status === 'paused' &&
@@ -59,7 +61,11 @@ export async function restorePausedRuns(options: RestoreOptions): Promise<number
         logs: record.logs
       }
     });
-    options.store.add(engine);
+    options.store.add(engine, {
+      startedAt: record.startedAt ?? new Date(runStartTimeMs(entry)).toISOString(),
+      workflowFingerprint: record.workflowFingerprint ?? workflowFingerprint(engine.getGraph()),
+      models: record.models ?? {}
+    });
     restored += 1;
     logger.info('Restored paused run %s from disk', record.runId);
   }

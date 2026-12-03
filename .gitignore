@@ -11,6 +11,7 @@ packages/*/dist
 
 # Runtime artifacts
 data/runs/
+data/workflow.json
 
 # Logs
 *.log

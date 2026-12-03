@@ -9,8 +9,13 @@ import { getDropdownCtor } from '../ds-loader';
 import type { DropdownEntry } from '../ds-loader';
 import type { DropdownInstance, DropdownItem } from '../ds-loader';
 import type { EditorHost } from '../editor-host';
-import { getConditions, normalizeCondition, removeCondition } from '../graph/conditions';
-import { isSubagentConnection, isSubagentTargetNode } from '../graph/validation';
+import {
+    getConditions,
+    isSubagentConnection,
+    isSubagentTargetNode,
+    normalizeCondition,
+    removeCondition
+} from '@agentflow/workflow-graph';
 import { escapeHtml } from '../markdown';
 import type { EditorNode } from '../types';
 import type { NodeView } from './node-view';
