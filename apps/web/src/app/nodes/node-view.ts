@@ -1,6 +1,6 @@
 import {
     DEFAULT_APPROVAL_PROMPT,
-    DEFAULT_IF_CONDITION,
+    DEFAULT_CONDITION,
     DEFAULT_MODEL,
     DEFAULT_REASONING_EFFORT,
     KEYBOARD_NODE_NUDGE_PX,
@@ -8,7 +8,7 @@ import {
     TOOLS_CONFIG
 } from '../constants';
 import type { EditorHost } from '../editor-host';
-import { getIfConditions } from '../graph/if-conditions';
+import { getConditions } from '../graph/conditions';
 import { canNodeBecomeSubagentTarget, isSubagentTargetNode } from '../graph/validation';
 import { escapeHtml } from '../markdown';
 import type { EditorNode, WorkflowNodeData } from '../types';
@@ -27,9 +27,9 @@ export function getDefaultNodeData(type: string, defaultModel: string = DEFAULT_
                 tools: { web_search: false, subagents: false },
                 collapsed: true
             };
-        case 'if':
+        case 'condition':
             return {
-                conditions: [{ ...DEFAULT_IF_CONDITION }],
+                conditions: [{ ...DEFAULT_CONDITION }],
                 collapsed: true
             };
         case 'approval':
@@ -41,7 +41,7 @@ export function getDefaultNodeData(type: string, defaultModel: string = DEFAULT_
 
 export function nodeHasSettings(node: EditorNode | null | undefined): boolean {
     if (!node) return false;
-    return ['agent', 'if', 'approval'].includes(node.type);
+    return ['agent', 'condition', 'approval'].includes(node.type);
 }
 
 /** Plain-text name of a node, for accessible labels. */
@@ -51,7 +51,7 @@ export function getNodeAccessibleName(node: EditorNode): string {
         return `Agent node: ${name}`;
     }
     if (node.type === 'start') return 'Start node';
-    if (node.type === 'if') return 'Condition node';
+    if (node.type === 'condition') return 'Condition node';
     if (node.type === 'approval') return 'User Approval node';
     return `${node.type} node`;
 }
@@ -62,7 +62,7 @@ export function getNodeLabel(node: EditorNode): string {
         return `<span class="icon icon-robot icon-primary"></span>${escapeHtml(name)}`;
     }
     if (node.type === 'start') return '<span class="icon icon-lesson-introduction icon-primary"></span>Start';
-    if (node.type === 'if') return '<span class="icon icon-path icon-primary"></span>Condition';
+    if (node.type === 'condition') return '<span class="icon icon-path icon-primary"></span>Condition';
     if (node.type === 'approval') return '<span class="icon icon-chermark-badge icon-primary"></span>User Approval';
     return `<span class="icon icon-primary"></span>${escapeHtml(String(node.type))}`;
 }
@@ -75,8 +75,8 @@ export function getNodePreviewHTML(node: EditorNode, modelLabels: Record<string,
         const modelId = data.model || DEFAULT_MODEL;
         const model = modelLabels[modelId] ?? modelId;
         text = `${escapeHtml(name)} • ${escapeHtml(model)}`;
-    } else if (node.type === 'if') {
-        const conditions = getIfConditions(node);
+    } else if (node.type === 'condition') {
+        const conditions = getConditions(node);
         if (conditions.length === 1) {
             const condition = conditions[0];
             const operator = condition.operator === 'contains' ? 'Contains' : 'Equal';

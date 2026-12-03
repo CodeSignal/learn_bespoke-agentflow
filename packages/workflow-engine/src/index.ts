@@ -101,16 +101,16 @@ export const DEFAULT_MODEL = 'gpt-6-luna';
 const DEFAULT_SYSTEM_PROMPT = 'You are a helpful assistant.';
 const DEFAULT_REASONING = 'low';
 const PREVIOUS_OUTPUT_PLACEHOLDER = /\{\{PREVIOUS_OUTPUT\}\}/g;
-const IF_CONDITION_HANDLE_PREFIX = 'condition-';
+const CONDITION_HANDLE_PREFIX = 'condition-';
 const SUBAGENT_HANDLE = 'subagent';
 const APPROVAL_CONTEXTS_STATE_KEY = '__approval_contexts__';
 const PENDING_APPROVAL_QUEUE_STATE_KEY = '__pending_approval_queue__';
 const DEFERRED_NODE_QUEUE_STATE_KEY = '__deferred_node_queue__';
 
-type IfConditionOperator = 'equal' | 'contains';
+type ConditionOperator = 'equal' | 'contains';
 
-interface IfCondition {
-  operator: IfConditionOperator;
+interface Condition {
+  operator: ConditionOperator;
   value: string;
 }
 
@@ -336,8 +336,12 @@ export class WorkflowEngine {
   private normalizeGraph(graph: WorkflowGraph): WorkflowGraph {
     const nodes = Array.isArray(graph.nodes)
       ? graph.nodes.map((node) => {
+          // Older versions saved these types; persisted runs and saved workflows can still have them.
           if (node.type === 'input') {
             return { ...node, type: 'approval' };
+          }
+          if (node.type === 'if') {
+            return { ...node, type: 'condition' };
           }
           return node;
         })
@@ -410,8 +414,8 @@ export class WorkflowEngine {
         case 'agent':
           output = await this.executeAgentNode(node, previousOutput);
           break;
-        case 'if': {
-          const nextConnections = this.evaluateIfNodeConnections(node, previousOutput);
+        case 'condition': {
+          const nextConnections = this.evaluateConditionBranches(node, previousOutput);
           await this.processConnections(node.id, nextConnections, previousOutput, writeSharedPreviousOutput);
           return undefined;
         }
@@ -541,7 +545,7 @@ export class WorkflowEngine {
     switch (node.type) {
       case 'start':
         return 'start node';
-      case 'if':
+      case 'condition':
         return 'condition node';
       case 'approval':
         return 'approval node';
@@ -550,14 +554,14 @@ export class WorkflowEngine {
     }
   }
 
-  private evaluateIfNodeConnections(node: WorkflowNode, previousOutput: unknown): WorkflowConnection[] {
-    const input = this.getIfInputString(previousOutput);
+  private evaluateConditionBranches(node: WorkflowNode, previousOutput: unknown): WorkflowConnection[] {
+    const input = this.getConditionInput(previousOutput);
     const normalizedInput = input.toLowerCase();
-    const conditions = this.getIfConditions(node);
+    const conditions = this.getConditions(node);
 
     for (let index = 0; index < conditions.length; index += 1) {
       const condition = conditions[index];
-      const match = this.evaluateIfCondition(normalizedInput, condition);
+      const match = this.evaluateCondition(normalizedInput, condition);
       this.log(
         node.id,
         'logic_check',
@@ -565,7 +569,7 @@ export class WorkflowEngine {
       );
 
       if (!match) continue;
-      const selectedHandles = new Set<string>([`${IF_CONDITION_HANDLE_PREFIX}${index}`]);
+      const selectedHandles = new Set<string>([`${CONDITION_HANDLE_PREFIX}${index}`]);
       if (index === 0) {
         selectedHandles.add('true');
       }
@@ -579,7 +583,7 @@ export class WorkflowEngine {
     );
   }
 
-  private getIfConditions(node: WorkflowNode): IfCondition[] {
+  private getConditions(node: WorkflowNode): Condition[] {
     const legacyCondition = typeof node.data?.condition === 'string' ? node.data.condition : '';
     const conditionsData = node.data?.conditions;
     const rawConditions =
@@ -593,13 +597,13 @@ export class WorkflowEngine {
     }));
   }
 
-  private getIfInputString(previousOutput: unknown): string {
+  private getConditionInput(previousOutput: unknown): string {
     if (typeof previousOutput === 'string') return previousOutput;
     if (previousOutput === undefined || previousOutput === null) return '';
     return JSON.stringify(previousOutput);
   }
 
-  private evaluateIfCondition(input: string, condition: IfCondition): boolean {
+  private evaluateCondition(input: string, condition: Condition): boolean {
     const expectedValue = condition.value.trim().toLowerCase();
     if (!expectedValue) return false;
     if (condition.operator === 'contains') {

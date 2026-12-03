@@ -47,7 +47,7 @@ describe('renderPorts', () => {
     expect(collectHandles({ id: 'p', type: 'approval', x: 0, y: 0 })).toEqual(['input', 'approve', 'reject']);
     expect(collectHandles({
       id: 'c',
-      type: 'if',
+      type: 'condition',
       x: 0,
       y: 0,
       data: { conditions: [{ operator: 'equal', value: 'a' }, { operator: 'equal', value: 'b' }] }
@@ -57,7 +57,7 @@ describe('renderPorts', () => {
   it('aggregates condition ports on a collapsed multi-condition node', () => {
     expect(collectHandles({
       id: 'c',
-      type: 'if',
+      type: 'condition',
       x: 0,
       y: 0,
       data: { collapsed: true, conditions: [{ operator: 'equal', value: 'a' }, { operator: 'equal', value: 'b' }] }

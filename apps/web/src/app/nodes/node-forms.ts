@@ -1,7 +1,7 @@
 import { buildModelPickerItems } from '../model-catalog';
 import {
-    DEFAULT_IF_CONDITION,
-    IF_CONDITION_OPERATORS,
+    DEFAULT_CONDITION,
+    CONDITION_OPERATORS,
     PREVIOUS_OUTPUT_TEMPLATE,
     TOOLS_CONFIG
 } from '../constants';
@@ -9,7 +9,7 @@ import { getDropdownCtor } from '../ds-loader';
 import type { DropdownEntry } from '../ds-loader';
 import type { DropdownInstance, DropdownItem } from '../ds-loader';
 import type { EditorHost } from '../editor-host';
-import { getIfConditions, normalizeIfCondition, removeIfCondition } from '../graph/if-conditions';
+import { getConditions, normalizeCondition, removeCondition } from '../graph/conditions';
 import { isSubagentConnection, isSubagentTargetNode } from '../graph/validation';
 import { escapeHtml } from '../markdown';
 import type { EditorNode } from '../types';
@@ -289,8 +289,8 @@ export class NodeForms {
 
             container.appendChild(toolsList);
 
-        } else if (node.type === 'if') {
-            const conditions = getIfConditions(node);
+        } else if (node.type === 'condition') {
+            const conditions = getConditions(node);
             const conditionsList = document.createElement('div');
             conditionsList.className = 'condition-list';
             container.appendChild(buildGroupLabel('Conditions', conditionsList, 'conditions'));
@@ -317,12 +317,12 @@ export class NodeForms {
                 void this.setupDropdown(
                     container,
                     operatorDropdown,
-                    IF_CONDITION_OPERATORS,
+                    CONDITION_OPERATORS,
                     condition.operator,
                     'Select operator',
                     (value) => {
                         conditions[index].operator = value === 'contains' ? 'contains' : 'equal';
-                        data.conditions = conditions.map((entry) => normalizeIfCondition(entry));
+                        data.conditions = conditions.map((entry) => normalizeCondition(entry));
                         view.updatePreview(node);
                         host.commitHistory();
                     }
@@ -336,7 +336,7 @@ export class NodeForms {
                 valueInput.value = condition.value || '';
                 valueInput.addEventListener('input', () => {
                     conditions[index].value = valueInput.value;
-                    data.conditions = conditions.map((entry) => normalizeIfCondition(entry));
+                    data.conditions = conditions.map((entry) => normalizeCondition(entry));
                     view.updatePreview(node);
                 });
                 row.appendChild(valueInput);
@@ -350,7 +350,7 @@ export class NodeForms {
                     removeConditionButton.innerHTML = '<span class="icon icon-trash icon-danger" aria-hidden="true"></span>';
                     removeConditionButton.addEventListener('click', (e) => {
                         e.preventDefault();
-                        host.store.connections = removeIfCondition(node, index, host.store.connections);
+                        host.store.connections = removeCondition(node, index, host.store.connections);
                         refreshAfterConditionChange();
                     });
                     row.appendChild(removeConditionButton);
@@ -367,7 +367,7 @@ export class NodeForms {
             addConditionButton.textContent = '+ Add Condition';
             addConditionButton.addEventListener('click', (e) => {
                 e.preventDefault();
-                data.conditions = [...conditions, { ...DEFAULT_IF_CONDITION }];
+                data.conditions = [...conditions, { ...DEFAULT_CONDITION }];
                 refreshAfterConditionChange();
             });
             container.appendChild(addConditionButton);

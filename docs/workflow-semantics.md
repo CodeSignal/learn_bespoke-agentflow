@@ -22,7 +22,7 @@ This document describes what each node and connection means at runtime.
 - `{{PREVIOUS_OUTPUT}}` is replaced with prior node output, inserted literally (characters such as `$` have no special meaning).
 - If `userPrompt` is empty, engine falls back to previous output text.
 
-## `if`
+## `condition`
 
 - Evaluates conditions against previous output (stringified/lowercased).
 - Supported operators: `equal`, `contains`.
@@ -30,7 +30,7 @@ This document describes what each node and connection means at runtime.
 - Connection handles:
   - `condition-<index>` for condition branches
   - `false` for fallback branch
-- Legacy compatibility: condition index `0` also accepts old handle `true`.
+- Legacy compatibility: graphs saved with node type `if` are read as `condition`, and condition index `0` also accepts old handle `true`.
 
 ## `approval`
 

@@ -1,7 +1,7 @@
 import type { WorkflowConnection } from '@agentflow/types';
-import { APPROVE_HANDLE, IF_FALLBACK_HANDLE, INPUT_HANDLE, REJECT_HANDLE, SUBAGENT_HANDLE } from '../constants';
+import { APPROVE_HANDLE, CONDITION_FALLBACK_HANDLE, INPUT_HANDLE, REJECT_HANDLE, SUBAGENT_HANDLE } from '../constants';
 import type { EditorNode, WorkflowGraphPayload } from '../types';
-import { getIfConditionIndexFromHandle } from './if-conditions';
+import { getConditionIndexFromHandle } from './conditions';
 
 export function isValidGraphInput(value: unknown): value is WorkflowGraphPayload {
     if (!value || typeof value !== 'object') return false;
@@ -262,9 +262,9 @@ export function getRunDisableReason(nodes: EditorNode[], connections: WorkflowCo
     for (const node of nodes) {
         if (!reachable.has(node.id)) continue;
         const outgoing = adjacency.get(node.id) ?? [];
-        if (node.type === 'if') {
-            const hasConditionBranch = outgoing.some((conn) => getIfConditionIndexFromHandle(conn.sourceHandle) !== null);
-            const hasFallbackBranch = outgoing.some((conn) => conn.sourceHandle === IF_FALLBACK_HANDLE);
+        if (node.type === 'condition') {
+            const hasConditionBranch = outgoing.some((conn) => getConditionIndexFromHandle(conn.sourceHandle) !== null);
+            const hasFallbackBranch = outgoing.some((conn) => conn.sourceHandle === CONDITION_FALLBACK_HANDLE);
             if (!hasConditionBranch && !hasFallbackBranch) {
                 return 'Connect at least one branch for each Condition node.';
             }

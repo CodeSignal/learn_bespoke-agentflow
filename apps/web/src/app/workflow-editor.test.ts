@@ -142,7 +142,7 @@ describe('WorkflowEditor start-up', () => {
       return json({});
     };
     const editor = await createEditor();
-    expect(editor.store.nodes.map((node) => node.type)).toEqual(['start', 'if', 'approval']);
+    expect(editor.store.nodes.map((node) => node.type)).toEqual(['start', 'condition', 'approval']);
     expect(editor.store.nodes[1].data?.conditions).toEqual([{ operator: 'contains', value: 'yes' }]);
     expect(connectionsOf(editor)[1].sourceHandle).toBe('condition-0');
   });
@@ -392,7 +392,7 @@ describe('WorkflowEditor forms', () => {
 
   it('destroys dropdowns when a form is rebuilt, and rebuilds only the edited Condition node', async () => {
     const graph = savedGraph();
-    graph.nodes.push({ id: 'node_4', type: 'if', x: 500, y: 100, data: { conditions: [{ operator: 'equal', value: 'a' }] } });
+    graph.nodes.push({ id: 'node_4', type: 'condition', x: 500, y: 100, data: { conditions: [{ operator: 'equal', value: 'a' }] } });
     graph.connections.push({ source: 'node_4', target: 'node_3', sourceHandle: 'condition-0', targetHandle: 'input' });
     const editor = await createEditor(graph);
     await vi.waitFor(() => expect(nodeEl('node_4').querySelectorAll('[data-fake-dropdown]')).toHaveLength(1));

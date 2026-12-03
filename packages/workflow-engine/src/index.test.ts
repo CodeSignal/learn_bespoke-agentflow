@@ -108,7 +108,7 @@ describe('linear execution', () => {
 
 describe('condition nodes', () => {
   const graph = (conditions: unknown[], input: string): WorkflowGraph => ({
-    nodes: [start(input), node('c', 'if', { conditions }), node('first', 'agent'), node('second', 'agent'), node('other', 'agent')],
+    nodes: [start(input), node('c', 'condition', { conditions }), node('first', 'agent'), node('second', 'agent'), node('other', 'agent')],
     connections: [
       edge('start', 'c'),
       edge('c', 'first', 'condition-0'),
@@ -138,7 +138,7 @@ describe('condition nodes', () => {
     expect(await run([{ operator: 'contains', value: '   ' }], 'abc')).toEqual(['other']);
   });
 
-  it('still runs graphs saved with the legacy condition string and true handle', async () => {
+  it('still runs graphs saved with the legacy if type, condition string and true handle', async () => {
     const { llm } = stubLlm(() => 'x');
     const engine = new WorkflowEngine(
       {
@@ -154,7 +154,7 @@ describe('condition nodes', () => {
 
 describe('loops', () => {
   const loopGraph: WorkflowGraph = {
-    nodes: [start('x'), node('a', 'agent'), node('c', 'if', { conditions: [{ operator: 'contains', value: 'done' }] })],
+    nodes: [start('x'), node('a', 'agent'), node('c', 'condition', { conditions: [{ operator: 'contains', value: 'done' }] })],
     connections: [edge('start', 'a'), edge('a', 'c'), edge('c', 'a', 'false')]
   };
 

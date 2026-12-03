@@ -6,9 +6,9 @@ import {
     DEFAULT_SECONDARY_CENTER_Y,
     EXPANDED_NODE_FALLBACK_HEIGHT,
     EXPANDED_NODE_WIDTH,
-    IF_FALLBACK_HANDLE,
-    IF_PORT_BASE_TOP,
-    IF_PORT_STEP,
+    CONDITION_FALLBACK_HANDLE,
+    CONDITION_PORT_BASE_TOP,
+    CONDITION_PORT_STEP,
     PORT_RADIUS,
     REJECT_HANDLE,
     SUBAGENT_CURVE_MIN_OFFSET,
@@ -16,7 +16,7 @@ import {
     SUBAGENT_HANDLE,
     SUBAGENT_PORT_MIN_TOP
 } from '../constants';
-import { getIfConditionIndexFromHandle, getIfConditions } from '../graph/if-conditions';
+import { getConditionIndexFromHandle, getConditions } from '../graph/conditions';
 import type { EditorNode, Point } from '../types';
 
 // Port and connection positions are measured from the rendered node when it is
@@ -67,42 +67,42 @@ export function getSubagentPortTop(node: EditorNode): number {
     return Math.max(SUBAGENT_PORT_MIN_TOP, height - PORT_RADIUS);
 }
 
-function getIfPortTop(index: number): number {
-    return IF_PORT_BASE_TOP + (index * IF_PORT_STEP);
+function getConditionPortTopAt(index: number): number {
+    return CONDITION_PORT_BASE_TOP + (index * CONDITION_PORT_STEP);
 }
 
-export function shouldAggregateCollapsedIfPorts(node: EditorNode): boolean {
-    return node.type === 'if' && Boolean(node.data?.collapsed) && getIfConditions(node).length > 1;
+export function shouldAggregateCollapsedConditionPorts(node: EditorNode): boolean {
+    return node.type === 'condition' && Boolean(node.data?.collapsed) && getConditions(node).length > 1;
 }
 
-export function getIfConditionPortTop(node: EditorNode, index: number): number {
+export function getConditionPortTop(node: EditorNode, index: number): number {
     if (node.data?.collapsed) {
         return getNodeHeaderPortTop(node);
     }
 
     const nodeEl = document.getElementById(node.id);
     if (!nodeEl) {
-        return getIfPortTop(index);
+        return getConditionPortTopAt(index);
     }
 
     const conditionRows = Array.from(nodeEl.querySelectorAll('.condition-row')) as HTMLElement[];
     const row = conditionRows[index];
     if (!row) {
-        return getIfPortTop(index);
+        return getConditionPortTopAt(index);
     }
 
     return Math.round(row.offsetTop + (row.offsetHeight / 2) - PORT_RADIUS);
 }
 
-export function getIfFallbackPortTop(node: EditorNode): number {
-    const conditions = getIfConditions(node);
+export function getConditionFallbackPortTop(node: EditorNode): number {
+    const conditions = getConditions(node);
     if (node.data?.collapsed) {
         return getNodeSecondaryPortTop(node);
     }
 
     const nodeEl = document.getElementById(node.id);
     if (!nodeEl) {
-        return getIfPortTop(conditions.length);
+        return getConditionPortTopAt(conditions.length);
     }
 
     const conditionRows = Array.from(nodeEl.querySelectorAll('.condition-row')) as HTMLElement[];
@@ -111,14 +111,14 @@ export function getIfFallbackPortTop(node: EditorNode): number {
         return Math.round(addConditionButton.offsetTop + (addConditionButton.offsetHeight / 2) - PORT_RADIUS);
     }
     if (conditionRows.length === 0) {
-        return getIfPortTop(conditions.length);
+        return getConditionPortTopAt(conditions.length);
     }
 
     const lastRow = conditionRows[conditionRows.length - 1];
     const lastCenterTop = lastRow.offsetTop + (lastRow.offsetHeight / 2) - PORT_RADIUS;
     const dynamicStep = conditionRows.length > 1
         ? conditionRows[conditionRows.length - 1].offsetTop - conditionRows[conditionRows.length - 2].offsetTop
-        : IF_PORT_STEP;
+        : CONDITION_PORT_STEP;
 
     return Math.round(lastCenterTop + dynamicStep);
 }
@@ -128,22 +128,22 @@ export function getOutputPortCenterYOffset(node: EditorNode, sourceHandle?: stri
         return getSubagentPortTop(node) + PORT_RADIUS;
     }
 
-    if (node.type === 'if') {
-        if (shouldAggregateCollapsedIfPorts(node)) {
-            if (sourceHandle === IF_FALLBACK_HANDLE) {
+    if (node.type === 'condition') {
+        if (shouldAggregateCollapsedConditionPorts(node)) {
+            if (sourceHandle === CONDITION_FALLBACK_HANDLE) {
                 return getNodeSecondaryCenterYOffset(node);
             }
-            const conditionIndex = getIfConditionIndexFromHandle(sourceHandle);
+            const conditionIndex = getConditionIndexFromHandle(sourceHandle);
             if (conditionIndex !== null) {
                 return getNodeHeaderCenterYOffset(node);
             }
         }
-        if (sourceHandle === IF_FALLBACK_HANDLE) {
-            return getIfFallbackPortTop(node) + PORT_RADIUS;
+        if (sourceHandle === CONDITION_FALLBACK_HANDLE) {
+            return getConditionFallbackPortTop(node) + PORT_RADIUS;
         }
-        const conditionIndex = getIfConditionIndexFromHandle(sourceHandle);
+        const conditionIndex = getConditionIndexFromHandle(sourceHandle);
         if (conditionIndex !== null) {
-            return getIfConditionPortTop(node, conditionIndex) + PORT_RADIUS;
+            return getConditionPortTop(node, conditionIndex) + PORT_RADIUS;
         }
     }
 
