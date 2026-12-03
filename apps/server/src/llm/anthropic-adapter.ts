@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaTool } from '@anthropic-ai/sdk/helpers/beta/json-schema';
 import { MAX_AGENT_TURNS, SUBAGENT_INPUT_DESCRIPTION } from './provider-adapter.js';
-import type { AgentRequest, ProviderAdapter } from './provider-adapter.js';
+import type { AgentRequest, ProviderAdapter, WebSearchActivity } from './provider-adapter.js';
 
 type ToolRunnerParams = Parameters<Anthropic['beta']['messages']['toolRunner']>[0];
 type RunnerTool = ToolRunnerParams['tools'][number];
@@ -19,6 +19,20 @@ export interface AnthropicAdapterOptions {
   baseUrl?: string;
   /** Replaces the SDK client, for tests. */
   client?: Anthropic;
+}
+
+type RunnerMessage = Awaited<ReturnType<ReturnType<Anthropic['beta']['messages']['toolRunner']>['runUntilDone']>>;
+
+/** The web searches in one reply: `server_tool_use` blocks named `web_search`. */
+export function collectWebSearches(message: { content: ReadonlyArray<unknown> }): WebSearchActivity[] {
+  const searches: WebSearchActivity[] = [];
+  for (const block of message.content) {
+    const candidate = block as { type?: unknown; name?: unknown; input?: { query?: unknown } };
+    if (candidate.type !== 'server_tool_use' || candidate.name !== 'web_search') continue;
+    const query = candidate.input?.query;
+    searches.push(typeof query === 'string' && query ? { query } : {});
+  }
+  return searches;
 }
 
 /** Claude models, through the Anthropic SDK's tool runner. */
@@ -73,7 +87,18 @@ export class AnthropicAdapter implements ProviderAdapter {
       params.fallbacks = 'default';
     }
 
-    const message = await this.client.beta.messages.toolRunner(params, { signal: request.signal }).runUntilDone();
+    // Iterate instead of `runUntilDone()` so the searches of every reply are
+    // seen, not only those of the last one.
+    let message: RunnerMessage | undefined;
+    for await (const reply of this.client.beta.messages.toolRunner(params, { signal: request.signal })) {
+      // `stream: false`, so every reply is a complete message, never a stream.
+      if (!('content' in reply)) continue;
+      message = reply;
+      if (request.onWebSearch) {
+        for (const search of collectWebSearches(reply)) request.onWebSearch(search);
+      }
+    }
+    if (!message) throw new Error('The model returned no reply.');
 
     if (message.stop_reason === 'refusal') {
       const explanation = message.stop_details?.explanation;

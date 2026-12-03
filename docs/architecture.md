@@ -7,10 +7,13 @@ This project is an npm workspace monorepo for building, running, and reviewing a
 - `apps/server`: Express API server and Vite middleware integration.
 - `apps/web`: Vite SPA workflow editor and run console.
 - `packages/types`: Shared TypeScript contracts used by server, web, and engine.
+- `packages/workflow-graph`: Graph rules shared by the editor and the server: handle names, conditions, legacy upgrades and the run-readiness checks.
 - `packages/workflow-engine`: Pure workflow runtime with pluggable LLM adapter.
+- `apps/server/src/report`: the `npm run report` command (see [Report](./report.md)).
 - `apps/server/src/llm`: provider configuration, the provider router, and one adapter per provider type.
 - `design-system/`: Git submodule for UI tokens and components.
-- `data/runs/`: Persisted run records (`run_<runId>.json`).
+- `data/workflow.json`: The learner's canvas, saved by the editor (gitignored).
+- `data/runs/`: Persisted run records (`<start time>_<runId>.json`, gitignored).
 - `.config/config.json`: Provider/model config served by API.
 - `.config/default-workflow.json`: Optional startup workflow (gitignored).
 
@@ -21,7 +24,7 @@ This project is an npm workspace monorepo for building, running, and reviewing a
 1. Web app calls `POST /api/run-stream`.
 2. Server creates a `WorkflowEngine`, attaches `onLog`, and streams SSE events.
 3. Engine emits `WorkflowLogEntry` events as nodes execute.
-4. Server persists final result to `data/runs/run_<runId>.json`.
+4. Server persists the run record to `data/runs/` (see [Run Persistence](./run-persistence.md)).
 5. Server sends a final `done` event and closes the stream.
 
 ## Streaming resume (primary resume path)
@@ -79,11 +82,12 @@ Subagent links are validated as a strict DAG of agent-to-agent tool relationship
 - A target can have only one subagent parent.
 - Cycles are rejected.
 
-During agent execution, subagent calls are logged as runtime events:
+During agent execution, subagent calls and hosted web searches are logged as runtime events:
 
-- `subagent_call_start`
-- `subagent_call_end`
+- `subagent_call_start` (with the task the parent wrote, `input`)
+- `subagent_call_end` (with the subagent's answer, `output`)
 - `subagent_call_error`
+- `web_search` (with `query` or `url` when the provider reports it)
 
 ## Paused Run Restore on Server Start
 
@@ -101,9 +105,9 @@ This enables resume endpoints to keep working after restart.
 
 The web editor:
 
-- Persists canvas graph in localStorage key `agentflow-workflow`.
+- Persists canvas graph in localStorage key `agentflow-workflow`, and to the server (`PUT /api/workflow`) when it changed.
 - Persists active run ID in localStorage key `agentflow-run-id`.
-- On load, restores graph from localStorage first, then falls back to `/api/default-workflow`.
+- On load, restores the graph the server saved (`GET /api/workflow`), then localStorage, then falls back to `/api/default-workflow`.
 - On load, attempts run recovery via `GET /api/run/:runId`.
 - Polls every 2s while recovered run status is `running`.
 
@@ -112,8 +116,9 @@ The web editor:
 Build/type dependencies flow from shared packages to apps:
 
 1. `packages/types`
-2. `packages/workflow-engine`
-3. `apps/server` and `apps/web`
+2. `packages/workflow-graph`
+3. `packages/workflow-engine`
+4. `apps/server` and `apps/web`
 
 Use `npm run build:packages` before server/app typecheck or build when running targeted commands.
 

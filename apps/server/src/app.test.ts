@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WorkflowGraph, WorkflowRunRecord, WorkflowRunResult } from '@agentflow/types';
 import type { AgentInvocation, AgentRespondOptions, WorkflowLLM } from '@agentflow/workflow-engine';
 import { createApp } from './app.js';
+import { readRunRecord } from './services/persistence.js';
 import { restorePausedRuns } from './services/restore.js';
 import { RunStore } from './store/run-store.js';
 
@@ -32,9 +33,9 @@ let server: Server | undefined;
 let baseUrl: string;
 let store: RunStore;
 
-async function startServer(llm?: WorkflowLLM): Promise<void> {
+async function startServer(llm?: WorkflowLLM, extra: Partial<Parameters<typeof createApp>[0]> = {}): Promise<void> {
   store = new RunStore();
-  const { app } = createApp({ llm, runsDir: path.join(tempDir, 'runs'), projectRoot: tempDir, store, sseHeartbeatMs: 10 });
+  const { app } = createApp({ llm, runsDir: path.join(tempDir, 'runs'), projectRoot: tempDir, store, sseHeartbeatMs: 10, ...extra });
   server = await new Promise<Server>((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
   });
@@ -51,8 +52,11 @@ const post = (route: string, body: unknown) =>
 const postJson = async <T = WorkflowRunResult>(route: string, body: unknown): Promise<T> =>
   (await post(route, body)).json() as Promise<T>;
 
-const readRecord = async (runId: string): Promise<WorkflowRunRecord> =>
-  JSON.parse(await fs.readFile(path.join(tempDir, 'runs', `run_${runId}.json`), 'utf-8')) as WorkflowRunRecord;
+const readRecord = async (runId: string): Promise<WorkflowRunRecord> => {
+  const record = await readRunRecord(path.join(tempDir, 'runs'), runId);
+  if (!record) throw new Error(`No run file for ${runId}`);
+  return record;
+};
 
 /** Reads SSE events from a response, yielding each parsed `data:` payload. */
 async function* readEvents(response: Response): AsyncGenerator<StreamEvent> {
@@ -84,7 +88,8 @@ afterEach(async () => {
     server.close(() => resolve());
   });
   server = undefined;
-  await fs.rm(tempDir, { recursive: true, force: true });
+  // A run still in flight when a test ends can write its file during removal.
+  await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
 });
 
 describe('run endpoints', () => {
@@ -126,6 +131,42 @@ describe('run endpoints', () => {
 
     const fetched = (await (await fetch(`${baseUrl}/run/${result.runId}`)).json()) as WorkflowRunResult;
     expect(fetched).toMatchObject({ runId: result.runId, status: 'completed', waitingForInput: false });
+  });
+
+  it('stores when the run started and finished, its workflow fingerprint and models', async () => {
+    await startServer(echoLlm, { resolveModels: () => ({ a: 'gpt-6-luna' }) });
+    const result = await postJson('/run', { graph: agentGraph });
+
+    const files = await fs.readdir(path.join(tempDir, 'runs'));
+    expect(files).toEqual([expect.stringMatching(new RegExp(`^\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z_${result.runId}\\.json$`))]);
+    const record = await readRecord(result.runId);
+    expect(record).toMatchObject({
+      formatVersion: 2,
+      status: 'completed',
+      models: { a: 'gpt-6-luna' },
+      workflowFingerprint: expect.stringMatching(/^[0-9a-f]{12}$/)
+    });
+    expect(Date.parse(record.startedAt ?? '')).toBeLessThanOrEqual(Date.parse(record.finishedAt ?? ''));
+  });
+
+  it('leaves finishedAt empty while a run waits for approval', async () => {
+    await startServer(echoLlm);
+    const paused = await postJson('/run', { graph: approvalGraph });
+    expect(paused.status).toBe('paused');
+    expect((await readRecord(paused.runId)).finishedAt).toBeNull();
+  });
+
+  it('keeps only the newest runs, but never a paused one', async () => {
+    let clock = Date.parse('2026-12-01T10:00:00.000Z');
+    await startServer(echoLlm, { runsToKeep: 2, now: () => new Date((clock += 1000)) });
+    const paused = await postJson('/run', { graph: approvalGraph });
+    const first = await postJson('/run', { graph: agentGraph });
+    const second = await postJson('/run', { graph: agentGraph });
+    const third = await postJson('/run', { graph: agentGraph });
+
+    const kept = new Set((await fs.readdir(path.join(tempDir, 'runs'))).map((file) => file.split('_')[1].replace('.json', '')));
+    expect(kept).toEqual(new Set([paused.runId, second.runId, third.runId]));
+    expect(kept.has(first.runId)).toBe(false);
   });
 
   it('gives concurrent runs different ids', async () => {
@@ -325,6 +366,23 @@ describe('paused run restore', () => {
     expect(expired).toBe(0);
   });
 
+  it('moves a restored run from its old file name to the new one when it is saved again', async () => {
+    const record = pausedRecord('legacyrun');
+    record.logs = [{ timestamp: '2026-11-19T17:59:27.219Z', nodeId: 'start', type: 'step_start', content: 'start node' }];
+    await writeRecord(record);
+    await startServer(echoLlm);
+    await restorePausedRuns({ runsDir: path.join(tempDir, 'runs'), store, llm: echoLlm, pausedRunTtlMs: Number.MAX_SAFE_INTEGER });
+
+    await postJson('/resume', { runId: 'legacyrun', input: { decision: 'approve' } });
+
+    expect(await fs.readdir(path.join(tempDir, 'runs'))).toEqual(['2026-11-19T17-59-27-219Z_legacyrun.json']);
+    expect(await readRecord('legacyrun')).toMatchObject({
+      formatVersion: 2,
+      status: 'completed',
+      startedAt: '2026-11-19T17:59:27.219Z'
+    });
+  });
+
   it('resumes a restored run through the API', async () => {
     await writeRecord(pausedRecord('1772129193363'));
     await startServer(echoLlm);
@@ -333,6 +391,38 @@ describe('paused run restore', () => {
     const resumed = await postJson('/resume', { runId: '1772129193363', input: { decision: 'approve' } });
     expect(resumed.status).toBe('completed');
     expect(resumed.state.a).toBe('echo:hi');
+  });
+});
+
+describe('saved workflow', () => {
+  const put = (body: unknown) =>
+    fetch(`${baseUrl}/workflow`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('saves the workflow to data/workflow.json and serves it back', async () => {
+    await startServer(echoLlm, { now: () => new Date('2026-12-03T12:41:07.512Z') });
+    expect((await fetch(`${baseUrl}/workflow`)).status).toBe(404);
+
+    const saved = await put({ workflow: agentGraph });
+    expect(saved.status).toBe(200);
+    const body = (await saved.json()) as { savedAt: string; fingerprint: string };
+    expect(body).toEqual({ savedAt: '2026-12-03T12:41:07.512Z', fingerprint: expect.stringMatching(/^[0-9a-f]{12}$/) });
+
+    const onDisk = JSON.parse(await fs.readFile(path.join(tempDir, 'workflow.json'), 'utf-8'));
+    expect(onDisk).toEqual({ formatVersion: 1, savedAt: body.savedAt, fingerprint: body.fingerprint, workflow: agentGraph });
+    expect(await (await fetch(`${baseUrl}/workflow`)).json()).toEqual(onDisk);
+  });
+
+  it('matches the fingerprint of a run of the same workflow', async () => {
+    await startServer(echoLlm);
+    const { fingerprint } = (await (await put({ workflow: agentGraph })).json()) as { fingerprint: string };
+    const result = await postJson('/run', { graph: agentGraph });
+    expect((await readRecord(result.runId)).workflowFingerprint).toBe(fingerprint);
+  });
+
+  it('rejects a payload that is not a workflow graph', async () => {
+    await startServer(echoLlm);
+    const response = await put({ workflow: { nodes: 'nope' } });
+    expect(response.status).toBe(400);
   });
 });
 

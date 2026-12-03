@@ -1,10 +1,9 @@
-import type { WorkflowConnection } from '@agentflow/types';
+import type { Condition, TypedWorkflowNode, WorkflowConnection } from '@agentflow/types';
 import {
     DEFAULT_CONDITION,
     CONDITION_HANDLE_PREFIX,
     LEGACY_CONDITION_TRUE_HANDLE
-} from '../constants';
-import type { EditorNode, Condition } from '../types';
+} from './handles.js';
 
 export function normalizeCondition(condition: unknown): Condition {
     const asRecord = (typeof condition === 'object' && condition !== null) ? condition as Partial<Condition> : undefined;
@@ -28,7 +27,7 @@ export function getConditionIndexFromHandle(handle: string | undefined): number 
 }
 
 /** Returns the node's conditions, normalising them in place (always at least one). */
-export function getConditions(node: EditorNode): Condition[] {
+export function getConditions(node: TypedWorkflowNode): Condition[] {
     if (!node.data) node.data = {};
     if (!Array.isArray(node.data.conditions) || node.data.conditions.length === 0) {
         node.data.conditions = [{ ...DEFAULT_CONDITION }];
@@ -42,7 +41,7 @@ export function getConditions(node: EditorNode): Condition[] {
  * removed branch dropped and the later branches re-indexed.
  */
 export function removeCondition(
-    node: EditorNode,
+    node: TypedWorkflowNode,
     conditionIndex: number,
     connections: WorkflowConnection[]
 ): WorkflowConnection[] {

@@ -42,21 +42,45 @@ export interface AgentInvocation {
   subagents?: AgentSubagentInvocation[];
 }
 
-export type AgentRuntimeEventType =
+export type SubagentRuntimeEventType =
   | 'subagent_call_start'
   | 'subagent_call_end'
   | 'subagent_call_error';
 
-export interface AgentRuntimeEvent {
-  type: AgentRuntimeEventType;
+/** A parent agent calling one of its subagents. Logged with the event as JSON content. */
+export interface SubagentRuntimeEvent {
+  type: SubagentRuntimeEventType;
+  /** The workflow node whose agent run made the call (the top of the subagent tree). */
   parentNodeId: string;
   subagentNodeId: string;
   subagentName: string;
   callId: string;
   parentCallId?: string;
   depth: number;
+  /** The task the parent wrote for the subagent (start events). */
+  input?: string;
+  /** The subagent's answer (end events). */
+  output?: string;
+  /** Why the call failed (error events). */
   message?: string;
 }
+
+/** A hosted web search made by an agent. Logged with the event as JSON content. */
+export interface WebSearchRuntimeEvent {
+  type: 'web_search';
+  /** The workflow node whose agent run the search belongs to. */
+  parentNodeId: string;
+  /** The agent that searched: the workflow node itself or one of its subagents. */
+  agentNodeId: string;
+  /** The subagent call the search happened in, when a subagent searched. */
+  callId?: string;
+  /** What was searched for, or the page opened, when the provider reports it. */
+  query?: string;
+  url?: string;
+}
+
+export type AgentRuntimeEvent = SubagentRuntimeEvent | WebSearchRuntimeEvent;
+export type AgentRuntimeEventType = AgentRuntimeEvent['type'];
 
 export interface AgentRespondOptions {
   parentNodeId?: string;

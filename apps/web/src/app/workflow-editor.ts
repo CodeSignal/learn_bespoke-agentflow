@@ -35,11 +35,20 @@ import { getSplitPanelCtor, openConfirmModal } from './ds-loader';
 import type { SplitPanelInstance } from './ds-loader';
 import type { EditorHost, EditorStore } from './editor-host';
 import { GraphHistory } from './graph/history';
-import { upgradeLegacyGraph } from './graph/legacy-upgrade';
-import { getRunDisableReason, isSubagentTargetNode } from './graph/validation';
+import {
+    getRunDisableReason,
+    isSubagentTargetNode,
+    upgradeLegacyGraph
+} from '@agentflow/workflow-graph';
 import { NodeForms } from './nodes/node-forms';
 import { NodeView, getDefaultNodeData } from './nodes/node-view';
-import { fetchDefaultWorkflow, loadStoredWorkflow, saveStoredWorkflow } from './persistence';
+import {
+    fetchDefaultWorkflow,
+    fetchSavedWorkflow,
+    loadStoredWorkflow,
+    saveServerWorkflow,
+    saveStoredWorkflow
+} from './persistence';
 import { RunController } from './run/run-controller';
 import type { ConfirmOptions, EditorNode, Point, WorkflowGraphPayload, WorkflowState } from './types';
 
@@ -95,6 +104,9 @@ export class WorkflowEditor implements EditorHost {
     private pendingLayoutSyncFrame: number | null = null;
 
     private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+    /** The last workflow sent to the server, to skip saves that change nothing. */
+    private lastServerSave: string | null = null;
 
     private stateReady = false;
 
@@ -651,7 +663,14 @@ export class WorkflowEditor implements EditorHost {
     // --- PERSISTENCE ---
 
     private saveWorkflowState(): void {
-        saveStoredWorkflow(this.getGraph());
+        const graph = this.getGraph();
+        saveStoredWorkflow(graph);
+        // Only send the server a workflow that changed since the last save.
+        const serialized = JSON.stringify(graph);
+        if (serialized !== this.lastServerSave) {
+            this.lastServerSave = serialized;
+            saveServerWorkflow(graph);
+        }
     }
 
     scheduleSave(): void {
@@ -666,9 +685,11 @@ export class WorkflowEditor implements EditorHost {
     }
 
     private async loadInitialWorkflow(): Promise<void> {
-        // 1. localStorage first — restores the canvas on refresh
-        // 2. otherwise the server's default-workflow.json (first visit or after clear)
-        const graph = loadStoredWorkflow() ?? await fetchDefaultWorkflow();
+        // 1. the workflow the server saved (data/workflow.json), so the canvas
+        //    follows the learner across browsers and session restores
+        // 2. otherwise localStorage, from before the server saved workflows
+        // 3. otherwise the server's default-workflow.json (first visit or after clear)
+        const graph = await fetchSavedWorkflow() ?? loadStoredWorkflow() ?? await fetchDefaultWorkflow();
         if (graph) {
             this.loadWorkflow(graph);
         }

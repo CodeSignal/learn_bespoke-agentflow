@@ -58,7 +58,7 @@ Checklist:
 
 1. File exists at `.config/default-workflow.json`.
 2. Shape is `{ "nodes": [], "connections": [] }`.
-3. localStorage `agentflow-workflow` is not overriding it.
+3. A saved canvas is not overriding it: `data/workflow.json` on the server, or localStorage `agentflow-workflow` in the browser.
 
 ## UI styles/components missing
 

@@ -7,7 +7,8 @@ Visual editor + runtime for building, executing, and auditing agentic LLM workfl
 - Build workflows on a canvas with `Start`, `Agent`, `Condition`, and `Approval` nodes.
 - Run workflows through a server-side engine (streaming by default).
 - Pause on approval nodes and resume with user decisions.
-- Persist full run records for replay/audit in `data/runs/`.
+- Save the canvas to `data/workflow.json` and full run records for replay/audit in `data/runs/`.
+- Print a report of the workflow and runs for an LLM grader (`npm run report`).
 - Support nested agent delegation through subagent tool links.
 
 ## Quick Start
@@ -44,7 +45,8 @@ npm run dev
 | `npm run dev` | Server + web via Vite middleware on port `3000`. |
 | `npm run dev:web` | Web-only dev server on `5173` (proxying `/api`). |
 | `npm run build` | Build server and web app. |
-| `npm run build:packages` | Build `packages/types` and `packages/workflow-engine`. |
+| `npm run build:packages` | Build `packages/types`, `packages/workflow-graph` and `packages/workflow-engine`. |
+| `npm run report` | Print the workflow and run report (after `npm run build:server`; see [Report](./docs/report.md)). |
 | `npm run typecheck` | Typecheck every workspace. |
 | `npm run lint` | ESLint across repo TypeScript files. |
 | `npm test` | Build shared packages, then run the Vitest suites of the engine, server and web app. |
@@ -54,6 +56,7 @@ npm run dev
 - `apps/server`: Express API + dev/prod web hosting behavior.
 - `apps/web`: Vite SPA workflow editor and run console.
 - `packages/types`: shared TypeScript contracts.
+- `packages/workflow-graph`: graph rules shared by the editor and the server.
 - `packages/workflow-engine`: reusable runtime executor.
 - `design-system/`: UI submodule used by web app.
 - `.config/config.json`: provider/model config served by API.
@@ -66,6 +69,7 @@ npm run dev
 - [API Reference](./docs/api.md)
 - [Workflow Semantics](./docs/workflow-semantics.md)
 - [Run Persistence and Recovery](./docs/run-persistence.md)
+- [Report](./docs/report.md)
 - [Configuration](./docs/configuration.md)
 - [Troubleshooting](./docs/troubleshooting.md)
 - [Web Run Readiness Rules](./apps/web/docs/run-readiness.md)

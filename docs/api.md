@@ -141,7 +141,7 @@ Behavior:
 
 1. Validates `runId` (letters, digits, `-` and `_`, at most 64 characters).
 2. Checks in-memory active runs first (running or paused).
-3. Falls back to persisted `data/runs/run_<runId>.json`.
+3. Falls back to the persisted record in `data/runs/` (`<start time>_<runId>.json`, or the legacy `run_<runId>.json`).
 
 Responses:
 
@@ -161,6 +161,32 @@ Responses:
 - `400`: file exists but is not a valid graph (`details` lists the problems)
 - `500`: read/parse failure
 
+## `GET /api/workflow`
+
+Returns the workflow the editor last saved (`data/workflow.json`).
+
+Responses:
+
+- `200`: `{ "formatVersion": 1, "savedAt": "<ISO time>", "fingerprint": "<12 hex>", "workflow": WorkflowGraph }`
+- `404`: nothing saved yet
+- `500`: read/parse failure
+
+## `PUT /api/workflow`
+
+Saves the learner's canvas as `data/workflow.json`. The editor calls it whenever the workflow changes.
+
+Request:
+
+```json
+{ "workflow": { "nodes": [], "connections": [] } }
+```
+
+Responses:
+
+- `200`: `{ "savedAt": "<ISO time>", "fingerprint": "<12 hex>" }`
+- `400`: not a valid graph (`details` lists the problems)
+- `500`: write failure
+
 ## `GET /api/config`
 
 Returns the browser-safe view of `.config/config.json`: `defaultModel`, `modelAliases`, and for each provider its `id`, `name`, `enabled`, `available` (whether its API key is set) and `models` (`id`, `name`, `reasoningEfforts`, `defaultReasoningEffort`). Key variable names and base URLs are not included.
@@ -173,7 +199,7 @@ Responses:
 
 ## Persistence and Lifecycle Notes
 
-- All run and resume endpoints persist run records via `saveRunRecord`.
+- All run and resume endpoints persist run records via `saveRunRecord`, then keep the newest 20 runs (paused runs are never deleted).
 - Non-paused runs are removed from in-memory active map after completion, failure or cancellation.
 - Paused runs remain active and resumable until completed, failed or cancelled.
 - A run that executes more than `WORKFLOW_MAX_STEPS` nodes in one run or resume call fails with an `error` log entry.

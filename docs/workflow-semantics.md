@@ -99,11 +99,12 @@ Typical log types include:
 - `error`
 - `cancelled`
 
-Subagent runtime events are logged as JSON payloads in `content` with types:
+Agent runtime events are logged as JSON payloads in `content`, on the node whose agent run made them, with types:
 
-- `subagent_call_start`
-- `subagent_call_end`
-- `subagent_call_error`
+- `subagent_call_start`: `subagentNodeId`, `subagentName`, `callId`, `parentCallId`, `depth`, and `input` (the task the parent wrote).
+- `subagent_call_end`: the same, with `output` (the subagent's answer).
+- `subagent_call_error`: the same, with `message`.
+- `web_search`: `agentNodeId` (the node itself or one of its subagents), `callId` when a subagent searched, and `query` or `url` when the provider reports them.
 
 ## Backward Compatibility Rules
 

@@ -129,9 +129,10 @@ Optional startup graph served by `GET /api/default-workflow`.
 
 Load precedence in web app:
 
-1. localStorage graph (`agentflow-workflow`) if available and valid.
-2. `default-workflow.json` if available and valid.
-3. fallback: generated single Start node.
+1. the workflow the server saved (`data/workflow.json`, `GET /api/workflow`) if available and valid.
+2. localStorage graph (`agentflow-workflow`) if available and valid.
+3. `default-workflow.json` if available and valid.
+4. fallback: generated single Start node.
 
 ## Design System Submodule
 

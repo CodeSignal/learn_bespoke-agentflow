@@ -17,7 +17,7 @@ import {
     shouldAggregateCollapsedConditionPorts
 } from '../canvas/geometry';
 import type { PortInteractions } from '../editor-host';
-import { getConditionHandle, getConditions } from '../graph/conditions';
+import { getConditionHandle, getConditions } from '@agentflow/workflow-graph';
 import type { EditorNode } from '../types';
 
 export type CreatePort = (

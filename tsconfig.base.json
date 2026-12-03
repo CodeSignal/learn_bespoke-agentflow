@@ -18,6 +18,9 @@
       ],
       "@agentflow/workflow-engine": [
         "./packages/workflow-engine/src/index.ts"
+      ],
+      "@agentflow/workflow-graph": [
+        "./packages/workflow-graph/src/index.ts"
       ]
     },
     "declarationMap": true,

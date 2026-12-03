@@ -1,4 +1,4 @@
-import type { WorkflowConnection, WorkflowNode } from '@agentflow/types';
+import type { TypedWorkflowGraph, TypedWorkflowNode } from '@agentflow/types';
 
 export type WorkflowState = 'idle' | 'running' | 'paused';
 
@@ -11,37 +11,11 @@ export type Viewport = Point & {
     scale: number;
 };
 
-export type ConditionOperator = 'equal' | 'contains';
+export type { AgentTools, Condition, ConditionOperator, WorkflowNodeData } from '@agentflow/types';
 
-export type Condition = {
-    operator: ConditionOperator;
-    value: string;
-};
+export type EditorNode = TypedWorkflowNode;
 
-export type AgentTools = Record<string, boolean>;
-
-export type WorkflowNodeData = {
-    collapsed?: boolean;
-    initialInput?: string;
-    agentName?: string;
-    systemPrompt?: string;
-    userPrompt?: string;
-    model?: string;
-    reasoningEffort?: string;
-    tools?: AgentTools;
-    prompt?: string;
-    /** Single-condition string written by old versions; upgraded on load. */
-    condition?: string;
-    conditions?: Condition[];
-    [key: string]: unknown;
-};
-
-export type EditorNode = WorkflowNode<WorkflowNodeData>;
-
-export type WorkflowGraphPayload = {
-    nodes: EditorNode[];
-    connections: WorkflowConnection[];
-};
+export type WorkflowGraphPayload = TypedWorkflowGraph;
 
 export type ToolConfig = {
     key: string;

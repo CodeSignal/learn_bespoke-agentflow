@@ -1,17 +1,16 @@
-import type { WorkflowConnection } from '@agentflow/types';
+import type { TypedWorkflowNode, WorkflowConnection } from '@agentflow/types';
 import { describe, expect, it } from 'vitest';
 
-import type { EditorNode } from '../types';
 import {
   getConditionHandle,
   getConditionIndexFromHandle,
   getConditions,
   normalizeCondition,
   removeCondition
-} from './conditions';
-import { upgradeLegacyGraph } from './legacy-upgrade';
+} from './conditions.js';
+import { upgradeLegacyGraph } from './legacy-upgrade.js';
 
-const conditionNode = (values: string[]): EditorNode => ({
+const conditionNode = (values: string[]): TypedWorkflowNode => ({
   id: 'c',
   type: 'condition',
   x: 0,
@@ -38,7 +37,7 @@ describe('condition helpers', () => {
   });
 
   it('always returns at least one condition', () => {
-    const node: EditorNode = { id: 'c', type: 'condition', x: 0, y: 0 };
+    const node: TypedWorkflowNode = { id: 'c', type: 'condition', x: 0, y: 0 };
     expect(getConditions(node)).toEqual([{ operator: 'equal', value: '' }]);
     expect(node.data?.conditions).toHaveLength(1);
   });
@@ -78,20 +77,20 @@ describe('removeCondition', () => {
 
 describe('upgradeLegacyGraph', () => {
   it('turns input nodes into approval nodes with a default prompt', () => {
-    const nodes: EditorNode[] = [{ id: 'n', type: 'input', x: 0, y: 0, data: {} }];
+    const nodes: TypedWorkflowNode[] = [{ id: 'n', type: 'input', x: 0, y: 0, data: {} }];
     expect(upgradeLegacyGraph(nodes, [])).toBe(true);
     expect(nodes[0].type).toBe('approval');
     expect(nodes[0].data?.prompt).toBe('Review and approve this step.');
   });
 
   it('keeps an existing prompt on a legacy input node', () => {
-    const nodes: EditorNode[] = [{ id: 'n', type: 'input', x: 0, y: 0, data: { prompt: 'Check it' } }];
+    const nodes: TypedWorkflowNode[] = [{ id: 'n', type: 'input', x: 0, y: 0, data: { prompt: 'Check it' } }];
     upgradeLegacyGraph(nodes, []);
     expect(nodes[0].data?.prompt).toBe('Check it');
   });
 
   it('turns if nodes into condition nodes and keeps their branches', () => {
-    const nodes: EditorNode[] = [
+    const nodes: TypedWorkflowNode[] = [
       { id: 'c', type: 'if', x: 0, y: 0, data: { conditions: [{ operator: 'equal', value: 'go' }] } }
     ];
     const connections = [edge('c', 'x', 'condition-0'), edge('c', 'y', 'false')];
@@ -102,13 +101,13 @@ describe('upgradeLegacyGraph', () => {
   });
 
   it('fills in missing agent tool flags', () => {
-    const nodes: EditorNode[] = [{ id: 'a', type: 'agent', x: 0, y: 0, data: { tools: { web_search: true } } }];
+    const nodes: TypedWorkflowNode[] = [{ id: 'a', type: 'agent', x: 0, y: 0, data: { tools: { web_search: true } } }];
     expect(upgradeLegacyGraph(nodes, [])).toBe(true);
     expect(nodes[0].data?.tools).toEqual({ web_search: true, subagents: false });
   });
 
   it('converts a legacy condition string and the true handle', () => {
-    const nodes: EditorNode[] = [{ id: 'c', type: 'if', x: 0, y: 0, data: { condition: 'yes' } }];
+    const nodes: TypedWorkflowNode[] = [{ id: 'c', type: 'if', x: 0, y: 0, data: { condition: 'yes' } }];
     const connections = [edge('c', 'x', 'true'), edge('c', 'y', 'false'), edge('other', 'z', 'true')];
     expect(upgradeLegacyGraph(nodes, connections)).toBe(true);
     expect(nodes[0].data?.conditions).toEqual([{ operator: 'contains', value: 'yes' }]);
@@ -117,7 +116,7 @@ describe('upgradeLegacyGraph', () => {
   });
 
   it('reports no change for an up-to-date graph, however often it runs', () => {
-    const nodes: EditorNode[] = [
+    const nodes: TypedWorkflowNode[] = [
       { id: 's', type: 'start', x: 0, y: 0, data: {} },
       { id: 'a', type: 'agent', x: 0, y: 0, data: { tools: { web_search: false, subagents: true } } },
       { id: 'c', type: 'condition', x: 0, y: 0, data: { conditions: [{ operator: 'contains', value: 'x' }] } },

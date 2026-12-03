@@ -4,7 +4,7 @@ This document defines exactly when the **Run Workflow** button is enabled in the
 
 Code source of truth:
 
-- `apps/web/src/app/graph/validation.ts`: `getRunDisableReason()` (pure; covered rule by rule in `validation.test.ts`)
+- `packages/workflow-graph/src/validation.ts`: `getRunDisableReason()` (pure; covered rule by rule in `validation.test.ts`). The server's report (`npm run report`) uses the same check.
 - `apps/web/src/app/workflow-editor.ts`: `updateRunButton()`
 - `apps/web/src/app/run/run-controller.ts`: run, pause, cancel and recovery states
 

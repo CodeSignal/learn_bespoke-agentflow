@@ -18,6 +18,14 @@ export interface AgentRequest {
   maxOutputTokens?: number;
   refusalFallback?: boolean;
   signal?: AbortSignal;
+  /** Called once for each hosted web search the model ran, after the run. */
+  onWebSearch?: (search: WebSearchActivity) => void;
+}
+
+/** What the provider reports about one hosted web search. */
+export interface WebSearchActivity {
+  query?: string;
+  url?: string;
 }
 
 /** Runs an agent loop (model calls plus tool calls) against one provider. */
