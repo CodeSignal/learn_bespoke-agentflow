@@ -36,7 +36,11 @@ export function getBranchName(
     return sources.length === 1 ? getBranchName(sources[0], nodes, connections, seen) : 'Branch';
 }
 
-/** The nodes a Merge node waits for, ordered top to bottom (then left to right) as its output will be. */
+/**
+ * The nodes a Merge node waits for, ordered top to bottom (then left to right,
+ * then by connection order) as its output will be. The engine orders the
+ * sections of a Merge node's output the same way.
+ */
 export function getMergeInputOrder(mergeId: string, nodes: WorkflowNode[], connections: WorkflowConnection[]): string[] {
     const position = (id: string) => {
         const node = nodes.find((candidate) => candidate.id === id);

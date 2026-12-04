@@ -660,6 +660,8 @@ export class WorkflowEditor implements EditorHost {
             this.store.defaultModel = catalog.defaultModel;
             this.store.features = { ...ALL_FEATURES, ...catalog.features };
             this.applyPaletteFeatures();
+            // Rebuild any node added while the config loaded, so its settings show what the task allows.
+            this.render();
             this.listedModels = catalog.listed;
             this.configError = null;
         } catch (error) {

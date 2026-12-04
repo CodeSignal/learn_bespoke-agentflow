@@ -757,14 +757,18 @@ export class WorkflowEngine {
       const source = this.graph.nodes.find((candidate) => candidate.id === nodeId);
       return source ? [source.y, source.x] : [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
     };
-    // Top to bottom as on the canvas, so the combined text reads like the workflow looks.
-    const ordered = arrivals
-      .map((arrival, order) => ({ ...arrival, order }))
-      .sort((a, b) => {
-        const [ay, ax] = position(a.from);
-        const [by, bx] = position(b.from);
-        return ay - by || ax - bx || a.order - b.order;
-      });
+    // Top to bottom as on the canvas, so the combined text reads like the
+    // workflow looks; ties go by connection order, as in getMergeInputOrder.
+    const incoming = this.getIncomingSources(node.id);
+    const rank = (nodeId: string) => {
+      const index = incoming.indexOf(nodeId);
+      return index >= 0 ? index : Number.MAX_SAFE_INTEGER;
+    };
+    const ordered = [...arrivals].sort((a, b) => {
+      const [ay, ax] = position(a.from);
+      const [by, bx] = position(b.from);
+      return ay - by || ax - bx || rank(a.from) - rank(b.from);
+    });
     const sources = ordered.map((arrival) => this.branchName(arrival.from));
     const output = ordered
       .map((arrival, index) => `## ${sources[index]}\n\n${this.outputText(arrival.output).trim()}`)
@@ -1236,9 +1240,8 @@ export class WorkflowEngine {
     const raw = this.state[PENDING_APPROVAL_QUEUE_STATE_KEY];
     if (Array.isArray(raw)) {
       const queue = raw.filter((value): value is string => typeof value === 'string');
-      if (queue.length !== raw.length) {
-        this.state[PENDING_APPROVAL_QUEUE_STATE_KEY] = queue;
-      }
+      // Stored back so callers' push and shift change the persisted queue, not a copy.
+      this.state[PENDING_APPROVAL_QUEUE_STATE_KEY] = queue;
       return queue;
     }
     const queue: string[] = [];

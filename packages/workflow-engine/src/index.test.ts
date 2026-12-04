@@ -496,6 +496,31 @@ describe('subagents', () => {
 });
 
 describe('approval pausing parallel branches', () => {
+  it('asks for every approval reached in parallel, one after another', async () => {
+    const { llm, calls } = stubLlm((invocation) => invocation.systemPrompt);
+    const engine = new WorkflowEngine(
+      {
+        nodes: [
+          start('go'),
+          ...['1', '2', '3'].flatMap((n) => [node(`ap${n}`, 'approval'), node(`a${n}`, 'agent', { systemPrompt: `after ${n}` })])
+        ],
+        connections: ['1', '2', '3'].flatMap((n) => [edge('start', `ap${n}`), edge(`ap${n}`, `a${n}`, 'approve')])
+      },
+      { llm }
+    );
+
+    let result = await engine.run();
+    let approvals = 0;
+    while (result.status === 'paused' && approvals < 5) {
+      approvals += 1;
+      result = await engine.resume({ decision: 'approve' });
+    }
+
+    expect(result.status).toBe('completed');
+    expect(approvals).toBe(3);
+    expect(calls.map((call) => call.systemPrompt).sort()).toEqual(['after 1', 'after 2', 'after 3']);
+  });
+
   it('runs every sibling branch that was queued while the approval waited', async () => {
     const { llm, calls } = stubLlm((invocation) => invocation.systemPrompt);
     const engine = new WorkflowEngine(
@@ -657,6 +682,30 @@ describe('merge node', () => {
     const writerCalls = calls.filter((call) => call.systemPrompt === 'writer');
     expect(writerCalls).toHaveLength(1);
     expect(writerCalls[0].userContent).toBe('## Fast\n\nfast\n\n## Merge\n\n## Slow\n\nslow');
+  });
+
+  it('orders branches at the same position by connection order, not arrival', async () => {
+    const { llm, calls } = stubLlm(async (invocation) => {
+      if (invocation.systemPrompt === 'slow') await new Promise((resolve) => setTimeout(resolve, 20));
+      return invocation.systemPrompt;
+    });
+    const engine = new WorkflowEngine(
+      {
+        nodes: [
+          start('go'),
+          node('a', 'agent', { agentName: 'First', systemPrompt: 'slow' }),
+          node('b', 'agent', { agentName: 'Second', systemPrompt: 'fast' }),
+          node('m', 'merge'),
+          node('w', 'agent', { systemPrompt: 'writer' })
+        ],
+        connections: [edge('start', 'a'), edge('start', 'b'), edge('a', 'm'), edge('b', 'm'), edge('m', 'w')]
+      },
+      { llm }
+    );
+
+    await engine.run();
+
+    expect(calls.find((call) => call.systemPrompt === 'writer')?.userContent).toBe('## First\n\nslow\n\n## Second\n\nfast');
   });
 
   it('keeps one result per branch when the same node arrives twice', async () => {
