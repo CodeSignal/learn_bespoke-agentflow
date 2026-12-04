@@ -483,6 +483,35 @@ describe('subagents', () => {
     const { error } = await runWith([parent({ subagents: false }), node('child', 'agent')], [sub('parent', 'child')]);
     expect(error).toMatch(/Subagents tool is disabled/);
   });
+
+  it('rejects a "Pick one" agent as a subagent', async () => {
+    const { result, calls, error } = await runWith(
+      [parent(), node('child', 'agent', { answerMode: 'choice', choices: ['Yes', 'No'] })],
+      [sub('parent', 'child')]
+    );
+    expect(result.status).toBe('failed');
+    expect(calls).toHaveLength(0);
+    expect(error).toMatch(/cannot use "Pick one"/);
+  });
+});
+
+describe('approval pausing parallel branches', () => {
+  it('runs every sibling branch that was queued while the approval waited', async () => {
+    const { llm, calls } = stubLlm((invocation) => invocation.systemPrompt);
+    const engine = new WorkflowEngine(
+      {
+        nodes: [start('go'), node('ap', 'approval'), node('b', 'agent', { systemPrompt: 'b' }), node('c', 'agent', { systemPrompt: 'c' })],
+        connections: [edge('start', 'ap'), edge('start', 'b'), edge('start', 'c')]
+      },
+      { llm }
+    );
+
+    expect((await engine.run()).status).toBe('paused');
+    const result = await engine.resume({ decision: 'approve' });
+
+    expect(result.status).toBe('completed');
+    expect(calls.map((call) => call.systemPrompt).sort()).toEqual(['b', 'c']);
+  });
 });
 
 const placed = (id: string, type: string, y: number, data: Record<string, unknown> = {}): WorkflowNode => ({
@@ -590,6 +619,114 @@ describe('merge node', () => {
     expect(writerCalls[0].userContent).toBe('## Drafter\n\ndraft\n\n## Checker\n\ncheck');
   });
 
+  it('settles a waiting Merge that feeds another before the one it feeds', async () => {
+    const { llm, calls } = stubLlm(async (invocation) => {
+      if (invocation.systemPrompt === 'slow') await new Promise((resolve) => setTimeout(resolve, 20));
+      return invocation.systemPrompt;
+    });
+    const engine = new WorkflowEngine(
+      {
+        nodes: [
+          start('go'),
+          placed('a', 'agent', 0, { agentName: 'Fast', systemPrompt: 'fast' }),
+          placed('b', 'agent', 100, { agentName: 'Slow', systemPrompt: 'slow' }),
+          node('c', 'condition', { conditions: [{ operator: 'contains', value: 'never' }] }),
+          node('x', 'agent', { agentName: 'Skipped', systemPrompt: 'skipped' }),
+          placed('m1', 'merge', 200),
+          node('m2', 'merge'),
+          node('w', 'agent', { systemPrompt: 'writer' })
+        ],
+        connections: [
+          edge('start', 'a'),
+          edge('start', 'b'),
+          edge('start', 'c'),
+          edge('c', 'x', 'condition-0'),
+          edge('b', 'm1'),
+          edge('x', 'm1'),
+          edge('a', 'm2'),
+          edge('m1', 'm2'),
+          edge('m2', 'w')
+        ]
+      },
+      { llm }
+    );
+
+    const result = await engine.run();
+
+    expect(result.status).toBe('completed');
+    const writerCalls = calls.filter((call) => call.systemPrompt === 'writer');
+    expect(writerCalls).toHaveLength(1);
+    expect(writerCalls[0].userContent).toBe('## Fast\n\nfast\n\n## Merge\n\n## Slow\n\nslow');
+  });
+
+  it('keeps one result per branch when the same node arrives twice', async () => {
+    let xRuns = 0;
+    const { llm, calls } = stubLlm(async (invocation) => {
+      if (invocation.systemPrompt === 'slow') await new Promise((resolve) => setTimeout(resolve, 20));
+      if (invocation.systemPrompt === 'x') {
+        xRuns += 1;
+        return `x run ${xRuns}`;
+      }
+      return invocation.systemPrompt;
+    });
+    const engine = new WorkflowEngine(
+      {
+        nodes: [
+          start('go'),
+          node('p1', 'agent', { systemPrompt: 'p1' }),
+          node('p2', 'agent', { systemPrompt: 'p2' }),
+          placed('x', 'agent', 0, { agentName: 'X', systemPrompt: 'x' }),
+          placed('y', 'agent', 100, { agentName: 'Y', systemPrompt: 'slow' }),
+          node('m', 'merge'),
+          node('w', 'agent', { systemPrompt: 'writer' })
+        ],
+        connections: [
+          edge('start', 'p1'),
+          edge('start', 'p2'),
+          edge('start', 'y'),
+          edge('p1', 'x'),
+          edge('p2', 'x'),
+          edge('x', 'm'),
+          edge('y', 'm'),
+          edge('m', 'w')
+        ]
+      },
+      { llm }
+    );
+
+    const result = await engine.run();
+
+    expect(result.status).toBe('completed');
+    const writerCalls = calls.filter((call) => call.systemPrompt === 'writer');
+    expect(writerCalls).toHaveLength(1);
+    expect(writerCalls[0].userContent).toBe('## X\n\nx run 2\n\n## Y\n\nslow');
+    const combined = JSON.parse(engine.getLogs().find((entry) => entry.type === 'merge_combined')!.content);
+    expect(combined).toMatchObject({ sources: ['X', 'Y'], expected: 2 });
+  });
+
+  it('names a branch that went through a "Pick one" agent after the agent that wrote it', async () => {
+    const { llm, calls } = stubLlm((invocation) =>
+      invocation.choices ? JSON.stringify({ choice: 'Go', reason: '' }) : invocation.systemPrompt
+    );
+    const engine = new WorkflowEngine(
+      {
+        nodes: [
+          start('go'),
+          node('d', 'agent', { agentName: 'Drafter', systemPrompt: 'draft' }),
+          node('r', 'agent', { agentName: 'Router', answerMode: 'choice', choices: ['Go'] }),
+          node('m', 'merge'),
+          node('w', 'agent', { systemPrompt: 'writer' })
+        ],
+        connections: [edge('start', 'd'), edge('d', 'r'), edge('r', 'm', 'choice-0'), edge('m', 'w')]
+      },
+      { llm }
+    );
+
+    await engine.run();
+
+    expect(calls.find((call) => call.systemPrompt === 'writer')?.userContent).toBe('## Drafter\n\ndraft');
+  });
+
   it('runs again in a loop, once per round', async () => {
     let reviews = 0;
     const { llm, calls } = stubLlm((invocation) => {
@@ -688,6 +825,21 @@ describe('agent that picks one of its choices', () => {
 
     expect(calls[0].choices).toEqual(['Now', 'Later']);
     expect(calls).toHaveLength(2);
+  });
+
+  it('reads a bare choice that ends in punctuation, and JSON in a code fence', async () => {
+    const replies = ['U.S.', '```json\n{"choice": "Other", "reason": "Elsewhere."}\n```'];
+    const { llm } = stubLlm(() => replies.shift() ?? '');
+    const run = async () => {
+      const engine = new WorkflowEngine(
+        { nodes: [start('x'), triage(['U.S.', 'Other'])], connections: [edge('start', 't')] },
+        { llm }
+      );
+      return (await engine.run()).state.t;
+    };
+
+    expect(await run()).toEqual({ choice: 'U.S.', index: 0, reason: '' });
+    expect(await run()).toEqual({ choice: 'Other', index: 1, reason: 'Elsewhere.' });
   });
 
   it('fails the run when the answer is not one of the choices', async () => {

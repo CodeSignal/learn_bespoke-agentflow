@@ -33,6 +33,7 @@ import type { EditorHost, EditorStore } from './editor-host';
 import { GraphHistory } from './graph/history';
 import {
     ALL_FEATURES,
+    NO_FEATURES,
     NODE_TYPE_FEATURES,
     getRunDisableReason,
     isSubagentTargetNode,
@@ -141,7 +142,9 @@ export class WorkflowEditor implements EditorHost {
             modelProviders: {},
             modelDefaultEfforts: {},
             defaultModel: '',
-            features: { ...ALL_FEATURES }
+            // Nothing optional shows until the config says what the task allows,
+            // so a learner cannot add a node the task hides while it loads (or if it fails).
+            features: { ...NO_FEATURES }
         };
 
         // DOM Elements
@@ -179,6 +182,7 @@ export class WorkflowEditor implements EditorHost {
 
         // Bindings
         this.initPalette();
+        this.applyPaletteFeatures();
         this.initCanvasInteractions();
         this.initButtons();
         this.initKeyboard();

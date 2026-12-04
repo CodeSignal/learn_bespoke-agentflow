@@ -15,6 +15,10 @@ export interface OpenAIAdapterOptions {
   modelProvider?: ModelProvider;
 }
 
+/** Asks for the Pick one answer as JSON when the API cannot enforce a schema. */
+export const CHOICE_JSON_INSTRUCTIONS =
+  'Reply with only a JSON object and nothing else: {"choice": "<one of the choices, exactly as written>", "reason": "<one short sentence>"}';
+
 function toTextOutput(finalOutput: unknown): string {
   if (typeof finalOutput === 'string') return finalOutput.trim();
   if (finalOutput === undefined || finalOutput === null) return 'Model returned no text output.';
@@ -88,13 +92,18 @@ export class OpenAIAdapter implements ProviderAdapter {
       );
     }
 
-    const choices = request.choices;
+    const choices = request.choices && request.choices.length > 0 ? request.choices : undefined;
+    // Structured output goes through the Responses API only. Chat Completions
+    // services may reject a json_schema response format, so there the model is
+    // asked for the same JSON in its instructions and the engine parses the text.
+    const structured = choices !== undefined && this.api === 'responses';
     const agent = new Agent({
       name: request.agentName,
-      instructions: request.systemPrompt,
+      instructions:
+        choices && !structured ? `${request.systemPrompt}\n\n${CHOICE_JSON_INSTRUCTIONS}` : request.systemPrompt,
       model: request.model,
       tools,
-      ...(choices && choices.length > 0
+      ...(structured
         ? {
             outputType: z.object({
               choice: z.enum(choices as [string, ...string[]]).describe('The one choice that fits best.'),

@@ -636,7 +636,7 @@ export class WorkflowEngine {
     while (this.status === 'running') {
       await this.drainDeferredNodes();
       if (this.status !== 'running' || this.hasPendingApprovals()) return;
-      const nodeId = Object.keys(this.getMergeInputs())[0];
+      const nodeId = this.nextMergeToSettle();
       if (!nodeId) return;
       const node = this.graph.nodes.find((candidate) => candidate.id === nodeId);
       if (!node) {
@@ -645,6 +645,37 @@ export class WorkflowEngine {
       }
       await this.fireMerge(node);
     }
+  }
+
+  /**
+   * The waiting Merge to fire next with what it has: one no other waiting
+   * Merge leads to, since firing that other Merge may still bring this one a
+   * missing branch. In a loop every waiting Merge leads to another, so the
+   * first one goes.
+   */
+  private nextMergeToSettle(): string | undefined {
+    const waiting = Object.keys(this.getMergeInputs());
+    return (
+      waiting.find((nodeId) => !waiting.some((other) => other !== nodeId && this.leadsTo(other, nodeId))) ?? waiting[0]
+    );
+  }
+
+  /** Whether the regular flow can get from `fromId` to `toId`. */
+  private leadsTo(fromId: string, toId: string): boolean {
+    const seen = new Set<string>([fromId]);
+    const pending = [fromId];
+    while (pending.length > 0) {
+      const current = pending.pop() as string;
+      for (const connection of this.graph.connections) {
+        if (connection.source !== current || this.isSubagentConnection(connection)) continue;
+        if (connection.target === toId) return true;
+        if (!seen.has(connection.target)) {
+          seen.add(connection.target);
+          pending.push(connection.target);
+        }
+      }
+    }
+    return false;
   }
 
   private async drainDeferredNodes(): Promise<void> {
@@ -700,7 +731,12 @@ export class WorkflowEngine {
   private async arriveAtMerge(node: WorkflowNode, previousOutput: unknown, from?: string): Promise<void> {
     const inputs = this.getMergeInputs();
     const arrivals = Array.isArray(inputs[node.id]) ? inputs[node.id] : [];
-    arrivals.push({ from: from ?? '', output: previousOutput });
+    // One result per incoming branch: a branch that arrives again (the same
+    // node reached twice) replaces its earlier result, so the latest one counts.
+    const arrival = { from: from ?? '', output: previousOutput };
+    const existing = arrivals.findIndex((candidate) => candidate.from === arrival.from);
+    if (existing >= 0) arrivals[existing] = arrival;
+    else arrivals.push(arrival);
     inputs[node.id] = arrivals;
     this.state[MERGE_INPUTS_STATE_KEY] = inputs;
 
@@ -743,15 +779,21 @@ export class WorkflowEngine {
 
   /**
    * The name a branch's result goes by in a Merge node's output: the agent
-   * that wrote it, found by walking back through Conditions and Approvals.
+   * that wrote it, found by walking back through Conditions, Approvals and
+   * Pick one agents.
    */
   private branchName(nodeId: string | undefined, seen = new Set<string>()): string {
     const node = nodeId ? this.graph.nodes.find((candidate) => candidate.id === nodeId) : undefined;
     if (!node || seen.has(node.id)) return 'Branch';
     seen.add(node.id);
     switch (node.type) {
-      case 'agent':
-        return (typeof node.data?.agentName === 'string' && node.data.agentName.trim()) || 'Agent';
+      case 'agent': {
+        const name = (typeof node.data?.agentName === 'string' && node.data.agentName.trim()) || 'Agent';
+        if (!this.isChoiceAgent(node)) return name;
+        // A Pick one agent passes its input on, so the result is its input's author's.
+        const sources = this.getIncomingSources(node.id);
+        return sources.length === 1 ? this.branchName(sources[0], seen) : name;
+      }
       case 'start':
         return 'Start';
       case 'merge':
@@ -925,16 +967,22 @@ export class WorkflowEngine {
       typeof value === 'string'
         ? choices.find((choice) => choice.toLowerCase() === value.trim().toLowerCase())
         : undefined;
-    try {
-      const parsed = JSON.parse(answer) as Record<string, unknown>;
-      const choice = match(parsed?.choice);
-      if (choice) {
-        return { choice, reason: typeof parsed.reason === 'string' ? parsed.reason.trim() : '' };
+    // The whole answer as JSON, else the first {...} in it (a model without
+    // structured output may wrap the object in a code fence).
+    for (const candidate of [answer, answer.match(/\{[\s\S]*\}/)?.[0]]) {
+      if (!candidate) continue;
+      try {
+        const parsed = JSON.parse(candidate) as Record<string, unknown>;
+        const choice = match(parsed?.choice);
+        if (choice) {
+          return { choice, reason: typeof parsed.reason === 'string' ? parsed.reason.trim() : '' };
+        }
+      } catch {
+        // not JSON: try the next candidate, then the text itself
       }
-    } catch {
-      // not JSON: try the text itself below
     }
-    const choice = match(answer.replace(/^["'`*\s]+|["'`*.\s]+$/g, ''));
+    // The exact reply first, so a choice ending in punctuation ("U.S.") still matches.
+    const choice = match(answer) ?? match(answer.replace(/^["'`*\s]+|["'`*.\s]+$/g, ''));
     return choice ? { choice, reason: '' } : null;
   }
 
@@ -1029,6 +1077,9 @@ export class WorkflowEngine {
       }
       if (!targetNode || targetNode.type !== 'agent') {
         throw new Error(`Subagent target "${connection.target}" must be an agent node.`);
+      }
+      if (this.isChoiceAgent(targetNode)) {
+        throw new Error(`Subagent target "${connection.target}" cannot use "Pick one": a subagent answers in text.`);
       }
 
       const sourceTools = sourceNode.data?.tools as AgentToolsConfig | undefined;
@@ -1244,9 +1295,8 @@ export class WorkflowEngine {
           ...(typeof from === 'string' ? { from } : {})
         }];
       });
-      if (queue.length !== raw.length) {
-        this.state[DEFERRED_NODE_QUEUE_STATE_KEY] = queue;
-      }
+      // Stored back so callers' push and shift change the persisted queue, not a copy.
+      this.state[DEFERRED_NODE_QUEUE_STATE_KEY] = queue;
       return queue;
     }
     const queue: DeferredNodeExecution[] = [];

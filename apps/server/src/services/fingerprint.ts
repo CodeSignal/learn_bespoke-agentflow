@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { TypedWorkflowNode, WorkflowConnection, WorkflowGraph } from '@agentflow/types';
-import { upgradeLegacyGraph } from '@agentflow/workflow-graph';
+import { getMergeInputOrder, upgradeLegacyGraph } from '@agentflow/workflow-graph';
 
 /** Hex characters kept from the SHA-256 digest: short enough to read, long enough not to collide. */
 const FINGERPRINT_LENGTH = 12;
@@ -28,7 +28,8 @@ function compareStrings(a: string, b: string): number {
  * A short hash of what a workflow does. Node positions, collapsed state and
  * the order of nodes and connections are ignored, and older saved shapes are
  * upgraded first, so moving a node or reloading an old file does not count as
- * a change.
+ * a change. Positions count only where they decide the order of a Merge
+ * node's inputs, since that order is the order of its combined text.
  */
 export function workflowFingerprint(graph: WorkflowGraph): string {
   const copy = structuredClone(graph) as { nodes: TypedWorkflowNode[]; connections: WorkflowConnection[] };
@@ -38,7 +39,8 @@ export function workflowFingerprint(graph: WorkflowGraph): string {
     .map((node) => ({
       id: node.id,
       type: node.type,
-      data: Object.fromEntries(Object.entries(node.data ?? {}).filter(([key]) => !LAYOUT_ONLY_DATA.has(key)))
+      data: Object.fromEntries(Object.entries(node.data ?? {}).filter(([key]) => !LAYOUT_ONLY_DATA.has(key))),
+      ...(node.type === 'merge' ? { inputOrder: getMergeInputOrder(node.id, copy.nodes, copy.connections) } : {})
     }))
     .sort((a, b) => compareStrings(a.id, b.id));
   const connections = copy.connections

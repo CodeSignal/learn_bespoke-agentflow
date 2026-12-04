@@ -15,6 +15,7 @@ import {
   getChoiceIndexFromHandle,
   getConditionIndexFromHandle,
   getConditions,
+  getMergeInputOrder,
   isChoiceAgent,
   readChoices,
   getRunDisableReason,
@@ -335,9 +336,19 @@ function describeAgent(workflow: AnalysedWorkflow, node: TypedWorkflowNode, info
       '- Answer: picks one of the choices below (the model can only answer with one of them, plus a one-sentence reason). ' +
         'The run follows the exit of the picked choice, and the next step receives this agent\'s input unchanged, not the choice.'
     );
+    // Numbered by raw position, which names the exit; blanks and repeats are never offered to the model.
+    const offered = new Set<string>();
     readChoices(node).forEach((choice, index) => {
       const targets = connectionsFrom(workflow, node.id, (handle) => getChoiceIndexFromHandle(handle) === index);
-      const name = choice.trim() ? quote(choice.trim()) : '(empty choice, never picked)';
+      const trimmed = choice.trim();
+      const key = trimmed.toLowerCase();
+      const repeated = trimmed !== '' && offered.has(key);
+      offered.add(key);
+      const name = !trimmed
+        ? '(empty choice, never picked)'
+        : repeated
+          ? `${quote(trimmed)} (repeats an earlier choice, never picked)`
+          : quote(trimmed);
       lines.push(`  ${index + 1}. ${name} → ${targetList(workflow, targets)}`);
     });
   } else if (!workflow.subagentOnly.has(node.id)) {
@@ -524,6 +535,20 @@ function describeChanges(before: AnalysedWorkflow, after: AnalysedWorkflow): str
   }
   for (const node of before.ordered) {
     if (!after.byId.has(node.id)) lines.push(`Removed ${label(before, node.id)} (${typeName(node.type)})`);
+  }
+  for (const node of after.ordered) {
+    if (node.type !== 'merge' || before.byId.get(node.id)?.type !== 'merge') continue;
+    // Moving nodes can reorder a Merge node's combined text; compare the inputs both versions share.
+    const newOrder = getMergeInputOrder(node.id, after.graph.nodes, after.graph.connections);
+    const oldOrder = getMergeInputOrder(node.id, before.graph.nodes, before.graph.connections);
+    const shared = (order: string[], other: string[]) => order.filter((id) => other.includes(id));
+    const oldShared = shared(oldOrder, newOrder);
+    const newShared = shared(newOrder, oldOrder);
+    if (oldShared.join() !== newShared.join()) {
+      lines.push(
+        `Reordered the inputs of ${name(node.id)} (nodes moved): ${oldShared.map(name).join(', ')} → ${newShared.map(name).join(', ')}`
+      );
+    }
   }
 
   const describeLink = (connection: WorkflowConnection) =>

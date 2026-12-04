@@ -69,6 +69,20 @@ describe('getMergeInputNames', () => {
     ];
     expect(getMergeInputNames('m', nodes, connections)).toEqual(['Investigator', 'Reply Drafter']);
   });
+
+  it('looks back through a "Pick one" agent, which passes its input on', async () => {
+    const { getBranchName } = await import('./merge.js');
+    const nodes: TypedWorkflowNode[] = [
+      { id: 'w', type: 'agent', x: 0, y: 0, data: { agentName: 'Writer' } },
+      { id: 'r', type: 'agent', x: 0, y: 0, data: { agentName: 'Router', answerMode: 'choice', choices: ['Go'] } },
+      { id: 'm', type: 'merge', x: 0, y: 0 }
+    ];
+    const connections: WorkflowConnection[] = [
+      { source: 'w', target: 'r' },
+      { source: 'r', target: 'm', sourceHandle: 'choice-0' }
+    ];
+    expect(getBranchName('r', nodes, connections)).toBe('Writer');
+  });
 });
 
 describe('resolveFeatures', () => {
@@ -79,6 +93,7 @@ describe('resolveFeatures', () => {
     expect(basics).toMatchObject({ condition: true, note: true, pickOne: true, approval: false, merge: false, modelPicker: false });
     const patterns = resolveFeatures({ level: 'patterns' });
     expect(patterns).toMatchObject({ approval: true, merge: true, webSearch: true, subagents: true, modelPicker: false });
+    expect(resolveFeatures({ level: 'constructor' as never })).toEqual(resolveFeatures());
     expect(resolveFeatures({ level: 'basics', overrides: { merge: true, condition: false } })).toMatchObject({
       merge: true,
       condition: false

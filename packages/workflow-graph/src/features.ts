@@ -42,10 +42,15 @@ export interface FeaturesConfig {
 
 export const ALL_FEATURES: FeatureFlags = Object.fromEntries(FEATURE_KEYS.map((key) => [key, true])) as FeatureFlags;
 
+/** Every feature hidden: what the editor shows until the task's config has loaded. */
+export const NO_FEATURES: FeatureFlags = Object.fromEntries(FEATURE_KEYS.map((key) => [key, false])) as FeatureFlags;
+
 /** The features a level plus overrides shows. No section means every feature. */
 export function resolveFeatures(config?: FeaturesConfig | null): FeatureFlags {
-    const level = config?.level ?? 'full';
-    const shown = new Set<FeatureKey>(LEVEL_FEATURES[level] ?? FEATURE_KEYS);
+    // Only known levels index the table, so a stray value such as "constructor" falls back to every feature.
+    const level = config?.level;
+    const known = typeof level === 'string' && (FEATURE_LEVELS as readonly string[]).includes(level);
+    const shown = new Set<FeatureKey>(known ? LEVEL_FEATURES[level as FeatureLevel] : FEATURE_KEYS);
     const flags = Object.fromEntries(FEATURE_KEYS.map((key) => [key, shown.has(key)])) as FeatureFlags;
     for (const [key, value] of Object.entries(config?.overrides ?? {})) {
         if ((FEATURE_KEYS as readonly string[]).includes(key) && typeof value === 'boolean') {

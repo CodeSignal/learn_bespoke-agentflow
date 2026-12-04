@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Model, ModelProvider, ModelRequest, ModelResponse } from '@openai/agents';
 import { Usage } from '@openai/agents';
-import { OpenAIAdapter } from './openai-adapter.js';
+import { CHOICE_JSON_INSTRUCTIONS, OpenAIAdapter } from './openai-adapter.js';
 import type { AgentRequest } from './provider-adapter.js';
 
 type Reply = { text: string; searches?: string[] } | { tool: string; input: string };
@@ -145,5 +145,16 @@ describe('OpenAIAdapter', () => {
     expect(JSON.parse(output)).toEqual({ choice: 'Urgent', reason: 'The server is down.' });
     const format = requests[0].request.outputType as { schema?: { properties?: Record<string, unknown> } };
     expect(format.schema?.properties?.choice).toMatchObject({ enum: ['Urgent', 'Routine'] });
+  });
+
+  it('asks Chat Completions providers for the choice in the instructions instead of a schema', async () => {
+    const { provider, requests } = fakeProvider(() => ({ text: '{"choice":"Routine","reason":"Nothing is broken."}' }));
+    const adapter = new OpenAIAdapter({ apiKey: 'test', api: 'chat_completions', modelProvider: provider });
+
+    const output = await adapter.run({ ...baseRequest, choices: ['Urgent', 'Routine'] });
+
+    expect(JSON.parse(output)).toEqual({ choice: 'Routine', reason: 'Nothing is broken.' });
+    expect(requests[0].request.outputType).toBe('text');
+    expect(requests[0].request.systemInstructions).toContain(CHOICE_JSON_INSTRUCTIONS);
   });
 });

@@ -341,7 +341,7 @@ describe('buildReport', () => {
           type: 'agent',
           x: 200,
           y: 0,
-          data: { agentName: 'Triage', systemPrompt: 'Sort tickets.', answerMode: 'choice', choices: ['Urgent', 'Routine'], tools: {} }
+          data: { agentName: 'Triage', systemPrompt: 'Sort tickets.', answerMode: 'choice', choices: ['Urgent', 'Routine', ' urgent'], tools: {} }
         },
         { id: 'a', type: 'agent', x: 400, y: 0, data: { agentName: 'Researcher', systemPrompt: 'Research it.', tools: {} } },
         { id: 'b', type: 'agent', x: 400, y: 100, data: { agentName: 'Responder', systemPrompt: 'Draft a reply.', tools: {} } },
@@ -384,6 +384,7 @@ describe('buildReport', () => {
     expect(triage).toContain('- Answer: picks one of the choices below');
     expect(triage).toContain('  1. "Urgent" → Researcher, Responder (in parallel)');
     expect(triage).toContain('  2. "Routine" → nothing (the branch ends here)');
+    expect(triage).toContain('  3. "urgent" (repeats an earlier choice, never picked) → nothing (the branch ends here)');
     expect(section(report, '### Merge 1')).toContain('- Incoming: Researcher, Responder');
     expect(report).toContain('## Notes');
     expect(section(report, '### Note 1')).toContain('Urgent tickets get research and a reply in parallel.');
@@ -396,6 +397,34 @@ describe('buildReport', () => {
     const mergeStep = section(report, '#### Step 5: Merge 1');
     expect(mergeStep).toContain('Combined 2 branches: Researcher, Responder');
     expect(mergeStep).toContain('## Researcher\n\nPayment API returns 500.\n\n## Responder\n\nWe are on it.');
+  });
+
+  it('counts moving nodes as a change only when it reorders a Merge node\'s inputs', () => {
+    const merging = (topId: string): WorkflowGraph => ({
+      nodes: [
+        { id: 'start', type: 'start', x: 0, y: 0, data: { initialInput: 'go' } },
+        { id: 'a', type: 'agent', x: 200, y: topId === 'a' ? 0 : 200, data: { agentName: 'Researcher', tools: {} } },
+        { id: 'b', type: 'agent', x: 200, y: topId === 'a' ? 200 : 0, data: { agentName: 'Responder', tools: {} } },
+        { id: 'm', type: 'merge', x: 400, y: 100, data: {} }
+      ],
+      connections: [
+        { source: 'start', target: 'a' },
+        { source: 'start', target: 'b' },
+        { source: 'a', target: 'm' },
+        { source: 'b', target: 'm' }
+      ]
+    });
+    const moved = merging('a');
+    moved.nodes[3].x = 600;
+    const reportFor = (workflow: WorkflowGraph) =>
+      buildReport(
+        input({ saved: { formatVersion: 1, savedAt: '2026-12-03T09:00:00.000Z', fingerprint: '', workflow }, startingWorkflow: merging('a') })
+      );
+
+    expect(reportFor(moved)).toContain('- Changes from the starting workflow: none');
+    expect(reportFor(merging('b'))).toContain(
+      '  - Reordered the inputs of Merge 1 (nodes moved): Researcher, Responder → Responder, Researcher'
+    );
   });
 
   it('fences learner text that contains backticks so it cannot end the block', () => {
