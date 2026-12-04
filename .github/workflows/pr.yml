@@ -44,3 +44,9 @@ jobs:
     - name: Build
       run: npm run build
 
+
+    - name: Pack and verify the release like a session
+      timeout-minutes: 5
+      run: |
+        npm run pack
+        npm run verify:release

@@ -64,7 +64,8 @@ try {
   const env = { ...process.env, PORT: String(PORT), PROJECT_ROOT: dir };
   delete env.OPENAI_API_KEY;
   delete env.ANTHROPIC_API_KEY;
-  server = spawn('npm', ['run', 'start:prod'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Its own process group, so stopping it also stops the node process npm starts.
+  server = spawn('npm', ['run', 'start:prod'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   server.stdout.on('data', (chunk) => (output += chunk));
   server.stderr.on('data', (chunk) => (output += chunk));
   await waitForServer(server);
@@ -96,6 +97,14 @@ try {
   if (output) console.error(`Server output:\n${output}`);
   process.exitCode = 1;
 } finally {
-  server?.kill();
+  if (server?.pid) {
+    try {
+      process.kill(-server.pid, 'SIGTERM');
+    } catch {
+      // already stopped
+    }
+  }
+  server?.stdout.destroy();
+  server?.stderr.destroy();
   fs.rmSync(dir, { recursive: true, force: true });
 }
