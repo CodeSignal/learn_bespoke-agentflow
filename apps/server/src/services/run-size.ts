@@ -14,9 +14,12 @@ const MIN_TEXT_LENGTH = 200;
 export interface FittedRunRecord {
   /** The JSON to save. */
   text: string;
-  /** How many texts were shortened to fit; 0 when the record fits as it is. */
+  /** How many texts this save shortened; 0 when the record fits as it is. */
   shortenedTexts: number;
 }
+
+/** Ends every note added to a shortened text; counted to keep `shortenedTexts` right across saves. */
+const CUT_NOTE = 'more characters were cut when this run was saved, to keep the file within the workspace save limit';
 
 function byteLength(text: string): number {
   return Buffer.byteLength(text, 'utf-8');
@@ -24,7 +27,7 @@ function byteLength(text: string): number {
 
 function shortenText(text: string, maxLength: number): string {
   const cut = text.length - maxLength;
-  return `${text.slice(0, maxLength)}\n[… ${cut} more characters were cut when this run was saved, to keep the file within the workspace save limit]`;
+  return `${text.slice(0, maxLength)}\n[… ${cut} ${CUT_NOTE}]`;
 }
 
 interface Shortener {
@@ -59,17 +62,30 @@ function shortenLogContent(content: string, shortener: Shortener): string {
   return shortenValue(content, shortener) as string;
 }
 
-function shortenRecord(record: WorkflowRunRecord, maxLength: number): FittedRunRecord {
+interface Attempt {
+  record: WorkflowRunRecord;
+  text: string;
+  shortenedTexts: number;
+}
+
+/**
+ * Records `shortenedTexts` as the number of cut notes the saved text holds, so
+ * a run restored from a shortened copy and saved again keeps its notice.
+ */
+function finish(record: WorkflowRunRecord, shortenedTexts: number): Attempt {
+  const notes = JSON.stringify(record).split(CUT_NOTE).length - 1;
+  const saved: WorkflowRunRecord = { ...record };
+  if (notes > 0) saved.shortenedTexts = notes;
+  return { record: saved, text: JSON.stringify(saved), shortenedTexts };
+}
+
+function shortenRecord(record: WorkflowRunRecord, maxLength: number, includePausedState: boolean): Attempt {
   const shortener: Shortener = { maxLength, count: 0 };
   const logs = record.logs.map((entry) => ({ ...entry, content: shortenLogContent(entry.content, shortener) }));
-  // A paused run resumes from its state, so its state is never shortened.
-  const state =
-    record.status === 'paused' || record.state === undefined
-      ? record.state
-      : (shortenValue(record.state, shortener) as Record<string, unknown>);
-  const shortened: WorkflowRunRecord = { ...record, logs, state };
-  if (shortener.count > 0) shortened.shortenedTexts = shortener.count;
-  return { text: JSON.stringify(shortened), shortenedTexts: shortener.count };
+  // A paused run resumes from its state, so its state is shortened only when nothing else is enough.
+  const keepState = record.state === undefined || (record.status === 'paused' && !includePausedState);
+  const state = keepState ? record.state : (shortenValue(record.state, shortener) as Record<string, unknown>);
+  return finish({ ...record, logs, state }, shortener.count);
 }
 
 function longestText(record: WorkflowRunRecord): number {
@@ -84,27 +100,15 @@ function longestText(record: WorkflowRunRecord): number {
   return longest;
 }
 
-/**
- * The record as JSON within `limitBytes`. A record that is too big gets its
- * longest texts (log contents and, unless the run is paused, its state)
- * shortened to the longest length that fits, each with a note saying so. The
- * workflow itself is never shortened. If the record cannot fit even with every
- * text at the minimum length, that best effort is returned.
- */
-export function fitRunRecord(record: WorkflowRunRecord, limitBytes = RUN_FILE_LIMIT_BYTES): FittedRunRecord {
-  const original: WorkflowRunRecord = { ...record };
-  delete original.shortenedTexts;
-  const text = JSON.stringify(original);
-  if (byteLength(text) <= limitBytes) return { text, shortenedTexts: 0 };
-
+/** The longest text length at which the record fits, or null if it does not fit even at the minimum. */
+function search(record: WorkflowRunRecord, limitBytes: number, includePausedState: boolean): Attempt | null {
   let low = MIN_TEXT_LENGTH;
-  let high = longestText(original);
-  let best = shortenRecord(original, low);
-  if (byteLength(best.text) > limitBytes) return best;
-  // The longest length at which the record still fits.
+  let high = Math.max(low, longestText(record));
+  let best = shortenRecord(record, low, includePausedState);
+  if (byteLength(best.text) > limitBytes) return null;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    const attempt = shortenRecord(original, middle);
+    const attempt = shortenRecord(record, middle, includePausedState);
     if (byteLength(attempt.text) <= limitBytes) {
       low = middle;
       best = attempt;
@@ -113,4 +117,26 @@ export function fitRunRecord(record: WorkflowRunRecord, limitBytes = RUN_FILE_LI
     }
   }
   return best;
+}
+
+/**
+ * The record as JSON within `limitBytes`. A record that is too big gets its
+ * longest texts (log contents and, unless the run is paused, its state)
+ * shortened to the longest length that fits, each with a note saying so. A
+ * paused run's state is shortened too only when the logs alone are not enough:
+ * a resumable run with shortened texts beats a file that comes back empty. The
+ * workflow is never shortened; a record that cannot fit even with every text at
+ * the minimum length is returned with every text at the minimum.
+ */
+export function fitRunRecord(record: WorkflowRunRecord, limitBytes = RUN_FILE_LIMIT_BYTES): FittedRunRecord {
+  const original: WorkflowRunRecord = { ...record };
+  delete original.shortenedTexts;
+  const whole = finish(original, 0);
+  const fitted =
+    byteLength(whole.text) <= limitBytes
+      ? whole
+      : search(original, limitBytes, false) ??
+        search(original, limitBytes, true) ??
+        shortenRecord(original, MIN_TEXT_LENGTH, true);
+  return { text: fitted.text, shortenedTexts: fitted.shortenedTexts };
 }

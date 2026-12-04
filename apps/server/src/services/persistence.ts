@@ -80,10 +80,10 @@ export async function saveRunRecord(runsDir: string, record: WorkflowRunRecord):
     const full: WorkflowRunRecord = { ...record };
     delete full.shortenedTexts;
     await writeTextAtomic(path.join(fullDir, fileName), JSON.stringify(full));
-  } else {
-    await fs.rm(path.join(fullDir, fileName), { force: true });
   }
   await writeTextAtomic(path.join(runsDir, fileName), fitted.text);
+  // Only once the new record is saved: a stale full copy would otherwise win over it.
+  if (fitted.shortenedTexts === 0) await fs.rm(path.join(fullDir, fileName), { force: true });
   // A run restored from an older record gets a start time on its next save,
   // and with it a new file name; drop the files under the old name.
   await Promise.all(previous.filter((file) => file !== fileName).map((file) => removeRunFile(runsDir, file)));
@@ -160,10 +160,12 @@ export function runStartTimeMs(stored: StoredRunFile): number {
 }
 
 /**
- * Keeps the newest `keep` runs while their saved files total at most
- * `limitBytes`, and deletes older ones. A run paused at an approval is never
- * deleted, since the learner can still resume it. Returns the ids of the
- * deleted runs.
+ * Keeps the newest `keep` finished runs whose saved files, with every paused
+ * run's, total at most `limitBytes`, and deletes the rest together with their
+ * full copies. A run paused at an approval is never deleted, since the learner
+ * can still resume it. From the first finished run that does not fit, every
+ * older finished run is deleted, so the kept runs are always the newest ones.
+ * Returns the ids of the deleted runs.
  */
 export async function pruneRunRecords(
   runsDir: string,
@@ -172,12 +174,15 @@ export async function pruneRunRecords(
 ): Promise<string[]> {
   const stored = await listRunRecords(runsDir);
   const newestFirst = stored.sort((a, b) => runStartTimeMs(b) - runStartTimeMs(a));
-  const deleted: string[] = [];
+  const paused = newestFirst.filter((entry) => entry.record.status === 'paused');
   let kept = 0;
-  let keptBytes = 0;
+  let keptBytes = paused.reduce((total, entry) => total + entry.sizeBytes, 0);
+  let full = false;
+  const deleted: string[] = [];
   for (const entry of newestFirst) {
-    const fits = kept < keep && keptBytes + entry.sizeBytes <= limitBytes;
-    if (fits || entry.record.status === 'paused') {
+    if (entry.record.status === 'paused') continue;
+    full ||= kept >= keep || keptBytes + entry.sizeBytes > limitBytes;
+    if (!full) {
       kept += 1;
       keptBytes += entry.sizeBytes;
       continue;

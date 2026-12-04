@@ -88,11 +88,27 @@ describe('fitRunRecord', () => {
     expect(saved.workflow).toEqual(record.workflow);
   });
 
-  it('never shortens the state of a paused run, which it resumes from', () => {
+  it('keeps the state of a paused run, which it resumes from, when shortening the logs is enough', () => {
     const record = run(40_000, { status: 'paused', waitingForInput: true, currentNodeId: 'gate' });
     const saved = JSON.parse(fitRunRecord(record).text) as WorkflowRunRecord;
     expect(saved.state).toEqual(record.state);
     expect(saved.logs[2].content).toMatch(/more characters were cut/);
+  });
+
+  it("shortens a paused run's state too when the logs alone are not enough", () => {
+    const record = run(60_000, { status: 'paused', waitingForInput: true, currentNodeId: 'gate' });
+    const fitted = fitRunRecord(record);
+    expect(Buffer.byteLength(fitted.text)).toBeLessThanOrEqual(RUN_FILE_LIMIT_BYTES);
+    const saved = JSON.parse(fitted.text) as WorkflowRunRecord;
+    expect(saved.state?.previous_output).toMatch(/more characters were cut/);
+  });
+
+  it('keeps counting the cuts of a record restored from a shortened copy', () => {
+    const shortened = JSON.parse(fitRunRecord(run(150_000)).text) as WorkflowRunRecord;
+    const { shortenedTexts: _count, ...restored } = shortened;
+    const fitted = fitRunRecord({ ...restored, status: 'completed' });
+    expect(fitted.shortenedTexts).toBe(0);
+    expect((JSON.parse(fitted.text) as WorkflowRunRecord).shortenedTexts).toBe(shortened.shortenedTexts);
   });
 });
 
@@ -146,6 +162,25 @@ describe('pruneRunRecords', () => {
     expect(kept.reduce((total, stored) => total + stored.sizeBytes, 0)).toBeLessThanOrEqual(RUNS_TOTAL_LIMIT_BYTES);
     expect(kept.map((stored) => stored.record.runId)).toContain(records[11].runId);
     expect(await fullCopyExists(records[0])).toBe(false);
+  });
+
+  it('keeps only the newest runs: from the first that does not fit, older ones go too', async () => {
+    const older = run(100);
+    const big = run(150_000);
+    const newer = Array.from({ length: 9 }, () => run(150_000));
+    for (const record of [older, big, ...newer]) await saveRunRecord(runsDir, record);
+    const deleted = await pruneRunRecords(runsDir);
+    expect(deleted).toEqual(expect.arrayContaining([older.runId, big.runId]));
+  });
+
+  it('counts paused runs toward the total before keeping finished ones', async () => {
+    const paused = run(150_000, { status: 'paused', waitingForInput: true, currentNodeId: 'gate' });
+    await saveRunRecord(runsDir, paused);
+    for (let index = 0; index < 9; index += 1) await saveRunRecord(runsDir, run(150_000));
+    await pruneRunRecords(runsDir);
+    const kept = await listRunRecords(runsDir);
+    expect(kept.map((stored) => stored.record.runId)).toContain(paused.runId);
+    expect(kept.reduce((total, stored) => total + stored.sizeBytes, 0)).toBeLessThanOrEqual(RUNS_TOTAL_LIMIT_BYTES);
   });
 
   it('never deletes a paused run', async () => {

@@ -16,7 +16,7 @@ The command always exits 0 and prints something, because whatever it prints is a
 From the project root:
 
 - `data/workflow.json`: the learner's saved canvas.
-- `data/runs/*.json`: run records, both the current and the legacy file names. A run saved shortened is read from its full copy in `data/runs/full/` when that still exists; otherwise its step-by-step section says it was saved shortened.
+- `data/runs/*.json`: run records, both the current and the legacy file names. A run saved shortened is read from its full copy in `data/runs/full/` when that still exists; otherwise, when the run is one of those described step by step, its section says it was saved shortened.
 - `.config/default-workflow.json`: the task's starting workflow, to list what the learner changed.
 - `.config/config.json`: model names, effort settings and the default model.
 
