@@ -54,6 +54,18 @@ describe('renderPorts', () => {
     })).toEqual(['input', 'condition-0', 'condition-1', 'false']);
   });
 
+  it('gives a "Pick one" agent one exit per choice, a Merge node one input and output, and a note none', () => {
+    expect(collectHandles({
+      id: 'a',
+      type: 'agent',
+      x: 0,
+      y: 0,
+      data: { answerMode: 'choice', choices: ['Urgent', 'Routine', 'Spam'], tools: { subagents: false } }
+    })).toEqual(['subagent-target', 'input', 'choice-0', 'choice-1', 'choice-2']);
+    expect(collectHandles({ id: 'm', type: 'merge', x: 0, y: 0 })).toEqual(['input', 'output']);
+    expect(collectHandles({ id: 'n', type: 'note', x: 0, y: 0, data: { text: 'hi' } })).toEqual([]);
+  });
+
   it('aggregates condition ports on a collapsed multi-condition node', () => {
     expect(collectHandles({
       id: 'c',

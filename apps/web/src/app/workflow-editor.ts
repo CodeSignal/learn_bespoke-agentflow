@@ -32,6 +32,9 @@ import type { SplitPanelInstance } from './ds-loader';
 import type { EditorHost, EditorStore } from './editor-host';
 import { GraphHistory } from './graph/history';
 import {
+    ALL_FEATURES,
+    NO_FEATURES,
+    NODE_TYPE_FEATURES,
     getRunDisableReason,
     isSubagentTargetNode,
     upgradeLegacyGraph
@@ -138,7 +141,10 @@ export class WorkflowEditor implements EditorHost {
             modelLabels: {},
             modelProviders: {},
             modelDefaultEfforts: {},
-            defaultModel: ''
+            defaultModel: '',
+            // Nothing optional shows until the config says what the task allows,
+            // so a learner cannot add a node the task hides while it loads (or if it fails).
+            features: { ...NO_FEATURES }
         };
 
         // DOM Elements
@@ -176,6 +182,7 @@ export class WorkflowEditor implements EditorHost {
 
         // Bindings
         this.initPalette();
+        this.applyPaletteFeatures();
         this.initCanvasInteractions();
         this.initButtons();
         this.initKeyboard();
@@ -433,6 +440,8 @@ export class WorkflowEditor implements EditorHost {
                     this.dragMoved = true;
                     this.nodeView.renderNodePosition(node);
                     this.connections.render();
+                    // Moving a branch up or down changes the order of a Merge node's output.
+                    this.nodeView.refreshMergeInputs();
                 }
             }
 
@@ -649,6 +658,10 @@ export class WorkflowEditor implements EditorHost {
             this.store.modelProviders = catalog.providers;
             this.store.modelDefaultEfforts = catalog.defaultEfforts;
             this.store.defaultModel = catalog.defaultModel;
+            this.store.features = { ...ALL_FEATURES, ...catalog.features };
+            this.applyPaletteFeatures();
+            // Rebuild any node added while the config loaded, so its settings show what the task allows.
+            this.render();
             this.listedModels = catalog.listed;
             this.configError = null;
         } catch (error) {
@@ -657,6 +670,14 @@ export class WorkflowEditor implements EditorHost {
             console.error(this.configError);
         }
         this.updateRunButton();
+    }
+
+    /** Hides the palette entries of node types the task has turned off. */
+    private applyPaletteFeatures(): void {
+        document.querySelectorAll<HTMLElement>('.draggable-node').forEach((el) => {
+            const feature = NODE_TYPE_FEATURES[el.dataset.type ?? ''];
+            el.hidden = feature ? !this.store.features[feature] : false;
+        });
     }
 
     private replaceUnlistedModels(): void {
@@ -824,6 +845,7 @@ export class WorkflowEditor implements EditorHost {
         node.y += dy;
         this.nodeView.renderNodePosition(node);
         this.connections.render();
+        this.nodeView.refreshMergeInputs();
     }
 
     // --- SELECTION ---
@@ -890,6 +912,7 @@ export class WorkflowEditor implements EditorHost {
     renderConnections(): void {
         this.connections.render();
         this.syncSubagentInputLocks();
+        this.nodeView.refreshMergeInputs();
     }
 
     /**

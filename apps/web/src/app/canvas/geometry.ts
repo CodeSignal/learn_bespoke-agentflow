@@ -16,7 +16,7 @@ import {
     SUBAGENT_HANDLE,
     SUBAGENT_PORT_MIN_TOP
 } from '../constants';
-import { getConditionIndexFromHandle, getConditions } from '@agentflow/workflow-graph';
+import { getChoiceIndexFromHandle, getConditionIndexFromHandle, getConditions } from '@agentflow/workflow-graph';
 import type { EditorNode, Point } from '../types';
 
 // Port and connection positions are measured from the rendered node when it is
@@ -123,9 +123,27 @@ export function getConditionFallbackPortTop(node: EditorNode): number {
     return Math.round(lastCenterTop + dynamicStep);
 }
 
+/**
+ * Top of the exit connector of choice `index`: beside its row in the settings
+ * form when the node is open, otherwise beside its row at the bottom of the node.
+ */
+export function getChoicePortTop(node: EditorNode, index: number): number {
+    const selector = node.data?.collapsed
+        ? `.node-choice-exit[data-index="${index}"]`
+        : `.choice-row[data-index="${index}"]`;
+    const row = document.getElementById(node.id)?.querySelector<HTMLElement>(selector);
+    if (!row) return getNodeHeaderPortTop(node) + (index * CONDITION_PORT_STEP);
+    return Math.round(row.offsetTop + (row.offsetHeight / 2) - PORT_RADIUS);
+}
+
 export function getOutputPortCenterYOffset(node: EditorNode, sourceHandle?: string): number {
     if (sourceHandle === SUBAGENT_HANDLE) {
         return getSubagentPortTop(node) + PORT_RADIUS;
+    }
+
+    const choiceIndex = getChoiceIndexFromHandle(sourceHandle);
+    if (node.type === 'agent' && choiceIndex !== null) {
+        return getChoicePortTop(node, choiceIndex) + PORT_RADIUS;
     }
 
     if (node.type === 'condition') {

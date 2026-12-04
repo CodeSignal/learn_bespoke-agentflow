@@ -37,6 +37,8 @@ export const helpContent = `
     <li><strong>Agent</strong>: Generates a response based on its prompts, model and tools.</li>
     <li><strong>Condition</strong>: Sends the flow down the first branch whose rule matches the previous output (Equal or Contains, ignoring case), or down the fallback branch when none match.</li>
     <li><strong>User Approval</strong>: Pauses the flow so you can choose Approve or Reject.</li>
+    <li><strong>Merge</strong>: Waits for every branch that leads into it, then sends their results on as one text, one after another (top to bottom as on the canvas), each headed with the name of the agent that wrote it. The card shows the order. A branch that went another way is left out.</li>
+    <li><strong>Note</strong>: A sticky note for explaining your workflow. Runs ignore it.</li>
   </ul>
 </section>
 
@@ -46,6 +48,7 @@ export const helpContent = `
     <li><strong>Input</strong>: The message sent to the agent. Write <code>{{PREVIOUS_OUTPUT}}</code> where the previous node's output should go. If you leave Input empty, the previous output is sent as it is.</li>
     <li><strong>Web Search</strong>: Lets the agent search the web while it answers.</li>
     <li><strong>Subagents</strong>: Lets the agent delegate work to other agents. Turn it on, then drag from the connector at the bottom of the agent to the green connector at the top of another agent.</li>
+    <li><strong>Answer</strong>: <em>Free text</em> writes a reply. <em>Pick one</em> makes the agent choose one of your choices (for example Urgent, Routine or Spam) and gives it one exit per choice, so the flow goes where the agent decided. The next step receives what the agent received, not the choice.</li>
   </ul>
   <p>A subagent is a helper, not a workflow step: it has one parent, it cannot be part of the regular left-to-right flow, and its Input is written by its parent (your saved Input comes back if you remove the link). Subagent links cannot form a loop.</p>
 </section>
@@ -89,7 +92,8 @@ export const helpContent = `
   <ul>
     <li>Start simple: <strong>Start → Agent</strong>, then add branching.</li>
     <li>Give each Agent a clear role in its system prompt.</li>
-    <li>Use Condition nodes to control routing explicitly.</li>
+    <li>To route by meaning, set an agent's Answer to <strong>Pick one</strong>. Use Condition nodes to route on exact words.</li>
+    <li>To run agents in parallel, connect one node to several agents, then bring their results back together with a <strong>Merge</strong> node.</li>
     <li>Your canvas is saved in this browser automatically.</li>
   </ul>
 </section>

@@ -1,3 +1,4 @@
+import type { FeaturesConfig } from '@agentflow/workflow-graph';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SavedWorkflowFile, WorkflowGraph, WorkflowRunRecord } from '@agentflow/types';
@@ -16,6 +17,8 @@ export interface ReportModel {
 export interface ReportModelInfo {
   models: Record<string, ReportModel>;
   defaultModel?: string;
+  /** The `features` section as written; absent means the learner could use everything. */
+  features?: FeaturesConfig;
 }
 
 /** A run record with its start time worked out, for ordering. */
@@ -76,6 +79,8 @@ function readModelInfo(raw: unknown): ReportModelInfo {
   }
   info.defaultModel =
     typeof config.defaultModel === 'string' && config.defaultModel ? config.defaultModel : firstModel;
+  const features = (raw as { features?: unknown }).features;
+  if (features && typeof features === 'object' && !Array.isArray(features)) info.features = features as FeaturesConfig;
   return info;
 }
 

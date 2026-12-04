@@ -9,6 +9,7 @@ import {
     SUBAGENT_TARGET_HANDLE
 } from '../constants';
 import {
+    getChoicePortTop,
     getConditionPortTop,
     getConditionFallbackPortTop,
     getNodeHeaderCenterYOffset,
@@ -17,7 +18,7 @@ import {
     shouldAggregateCollapsedConditionPorts
 } from '../canvas/geometry';
 import type { PortInteractions } from '../editor-host';
-import { getConditionHandle, getConditions } from '@agentflow/workflow-graph';
+import { getChoiceHandle, getChoices, getConditionHandle, getConditions, isChoiceAgent } from '@agentflow/workflow-graph';
 import type { EditorNode } from '../types';
 
 export type CreatePort = (
@@ -78,6 +79,9 @@ export function createPortElement(
 
 /** Appends the connectors for `node` to its element. */
 export function renderPorts(node: EditorNode, el: { appendChild: (port: HTMLElement) => unknown }, createPort: CreatePort): void {
+    // Notes are not part of the workflow.
+    if (node.type === 'note') return;
+
     if (node.type === 'agent') {
         el.appendChild(
             createPort(
@@ -140,7 +144,21 @@ export function renderPorts(node: EditorNode, el: { appendChild: (port: HTMLElem
             );
         }
     } else if (node.type === 'agent') {
-        el.appendChild(createPort(node.id, OUTPUT_HANDLE, 'port-out', 'Output', getNodeHeaderPortTop(node)));
+        if (isChoiceAgent(node)) {
+            getChoices(node).forEach((choice, index) => {
+                el.appendChild(
+                    createPort(
+                        node.id,
+                        getChoiceHandle(index),
+                        'port-out port-choice',
+                        `When it picks "${choice.trim() || `Choice ${index + 1}`}"`,
+                        getChoicePortTop(node, index)
+                    )
+                );
+            });
+        } else {
+            el.appendChild(createPort(node.id, OUTPUT_HANDLE, 'port-out', 'Output', getNodeHeaderPortTop(node)));
+        }
         if (node.data?.tools?.subagents) {
             el.appendChild(
                 createPort(

@@ -1,6 +1,7 @@
 import type { TypedWorkflowGraph, TypedWorkflowNode, WorkflowConnection } from '@agentflow/types';
 import { APPROVE_HANDLE, CONDITION_FALLBACK_HANDLE, INPUT_HANDLE, REJECT_HANDLE, SUBAGENT_HANDLE } from './handles.js';
 import { getConditionIndexFromHandle } from './conditions.js';
+import { getPickableChoices, isChoiceAgent } from './choices.js';
 
 export function isValidGraphInput(value: unknown): value is TypedWorkflowGraph {
     if (!value || typeof value !== 'object') return false;
@@ -77,6 +78,9 @@ export function getSubagentGraphValidationError(
         if (connection.source === connection.target) {
             return 'An agent cannot be a subagent of itself.';
         }
+        if (isChoiceAgent(targetNode)) {
+            return 'A subagent answers its parent in text, so it cannot use "Pick one".';
+        }
 
         incomingSubagentCounts.set(
             connection.target,
@@ -144,6 +148,10 @@ export function getConnectionValidationError(
         return 'Connection source or target node is missing.';
     }
 
+    if (sourceNode.type === 'note' || targetNode.type === 'note') {
+        return 'Notes are not part of the workflow and cannot be connected.';
+    }
+
     const candidateConnections = [...connections, nextConnection];
 
     if (isSubagentConnection(nextConnection)) {
@@ -155,6 +163,9 @@ export function getConnectionValidationError(
         }
         if (targetNode.type !== 'agent') {
             return 'Subagent links can only target agent nodes.';
+        }
+        if (isChoiceAgent(targetNode)) {
+            return 'A subagent answers its parent in text, so it cannot use "Pick one".';
         }
         if (!isInputTargetHandle(nextConnection.targetHandle)) {
             return 'Subagent links must connect to the target input handle.';
@@ -180,7 +191,7 @@ export function canNodeBecomeSubagentTarget(
     nodeId: string
 ): boolean {
     const targetNode = nodes.find((node) => node.id === nodeId);
-    if (!targetNode || targetNode.type !== 'agent') {
+    if (!targetNode || targetNode.type !== 'agent' || isChoiceAgent(targetNode)) {
         return false;
     }
 
@@ -267,6 +278,9 @@ export function getRunDisableReason(nodes: TypedWorkflowNode[], connections: Wor
             if (!hasConditionBranch && !hasFallbackBranch) {
                 return 'Connect at least one branch for each Condition node.';
             }
+        }
+        if (isChoiceAgent(node) && getPickableChoices(node).length === 0) {
+            return 'Give each "Pick one" agent at least one choice.';
         }
         // `input` is the pre-upgrade name of the approval node.
         if (node.type === 'approval' || node.type === 'input') {

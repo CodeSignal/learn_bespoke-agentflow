@@ -49,6 +49,22 @@ describe('workflowFingerprint', () => {
     expect(workflowFingerprint(rewired)).not.toBe(base);
   });
 
+  it('changes when moving nodes reorders the inputs of a Merge node, and only then', () => {
+    const merging = (aY: number, bY: number): WorkflowGraph => ({
+      nodes: [
+        { id: 'a', type: 'agent', x: 0, y: aY, data: {} },
+        { id: 'b', type: 'agent', x: 0, y: bY, data: {} },
+        { id: 'm', type: 'merge', x: 200, y: 0, data: {} }
+      ],
+      connections: [
+        { source: 'a', target: 'm' },
+        { source: 'b', target: 'm' }
+      ]
+    });
+    expect(workflowFingerprint(merging(0, 100))).toBe(workflowFingerprint(merging(50, 300)));
+    expect(workflowFingerprint(merging(0, 100))).not.toBe(workflowFingerprint(merging(100, 0)));
+  });
+
   it('does not modify the graph it is given', () => {
     const input = graph();
     input.nodes[2].type = 'if';

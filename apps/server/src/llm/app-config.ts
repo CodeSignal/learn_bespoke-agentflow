@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { WorkflowGraph } from '@agentflow/types';
+import { FEATURE_KEYS, FEATURE_LEVELS, resolveFeatures } from '@agentflow/workflow-graph';
+import type { FeatureFlags, FeatureLevel, FeaturesConfig } from '@agentflow/workflow-graph';
 
 export type ProviderType = 'openai' | 'anthropic';
 export type OpenAiApi = 'responses' | 'chat_completions';
@@ -39,6 +41,8 @@ export interface AppConfig {
   /** Model for agent nodes that name none or name one the file does not list. Defaults to the first available model. */
   defaultModel?: string;
   providers: ProviderConfig[];
+  /** What learners can use; `undefined` (no `features` section) means everything. */
+  features?: FeaturesConfig;
 }
 
 export class ConfigError extends Error {
@@ -53,7 +57,8 @@ const DEFAULT_API_KEY_ENV: Record<ProviderType, string> = {
   anthropic: 'ANTHROPIC_API_KEY'
 };
 
-const CONFIG_FIELDS = ['defaultModel', 'providers'];
+const CONFIG_FIELDS = ['defaultModel', 'providers', 'features'];
+const FEATURES_FIELDS = ['level', 'overrides'];
 const PROVIDER_FIELDS = ['id', 'name', 'type', 'apiKeyEnv', 'baseUrl', 'api', 'models'];
 const MODEL_FIELDS = ['id', 'name', 'reasoningEfforts', 'defaultReasoningEffort', 'maxOutputTokens', 'refusalFallback'];
 
@@ -146,6 +151,28 @@ function parseProvider(raw: unknown, where: string): ProviderConfig {
   };
 }
 
+function parseFeatures(raw: unknown): FeaturesConfig | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isObject(raw)) throw new ConfigError('features must be an object.');
+  rejectUnknownFields(raw, FEATURES_FIELDS, 'features');
+  const features: FeaturesConfig = {};
+  if (raw.level !== undefined) {
+    if (typeof raw.level !== 'string' || !(FEATURE_LEVELS as readonly string[]).includes(raw.level)) {
+      throw new ConfigError(`features.level must be one of ${FEATURE_LEVELS.map((level) => `"${level}"`).join(', ')}.`);
+    }
+    features.level = raw.level as FeatureLevel;
+  }
+  if (raw.overrides !== undefined) {
+    if (!isObject(raw.overrides)) throw new ConfigError('features.overrides must be an object.');
+    rejectUnknownFields(raw.overrides, [...FEATURE_KEYS], 'features.overrides');
+    for (const [key, value] of Object.entries(raw.overrides)) {
+      if (typeof value !== 'boolean') throw new ConfigError(`features.overrides.${key} must be true or false.`);
+    }
+    features.overrides = raw.overrides as Partial<FeatureFlags>;
+  }
+  return features;
+}
+
 /** Validates and normalises the contents of `.config/config.json`. */
 export function parseAppConfig(raw: unknown): AppConfig {
   if (!isObject(raw) || !Array.isArray(raw.providers)) {
@@ -174,7 +201,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
     throw new ConfigError(`defaultModel "${defaultModel}" is not one of the listed models.`);
   }
 
-  return { defaultModel, providers };
+  return { defaultModel, providers, features: parseFeatures(raw.features) };
 }
 
 export interface ResolvedModel {
@@ -244,9 +271,15 @@ export class ConfigSnapshot {
   }
 
   /** What the browser receives: no key names, no base URLs. */
+  /** What learners can use: the level plus overrides, everything when there is no `features` section. */
+  get features(): FeatureFlags {
+    return resolveFeatures(this.config.features);
+  }
+
   toPublic(): PublicAppConfig {
     return {
       defaultModel: this.defaultModel,
+      features: this.features,
       providers: this.config.providers.map((provider) => ({
         id: provider.id,
         name: provider.name,
@@ -264,6 +297,7 @@ export class ConfigSnapshot {
 
 export interface PublicAppConfig {
   defaultModel?: string;
+  features: FeatureFlags;
   providers: Array<{
     id: string;
     name: string;

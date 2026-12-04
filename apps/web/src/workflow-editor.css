@@ -23,6 +23,11 @@ body {
     gap: var(--UI-Spacing-spacing-s);
 }
 
+/* Node types the task has turned off (`features` in the configuration). */
+.node-palette .draggable-node[hidden] {
+    display: none;
+}
+
 
 /* Split panel host */
 .main-layout {
@@ -656,6 +661,7 @@ path.connection-line.active {
 .port-true { border-color: var(--Colors-Alert-Success-Default); }
 .port-false { border-color: var(--Colors-Alert-Error-Default); }
 .port-condition { border-color: var(--Colors-Primary-Medium); }
+.port-choice { border-color: var(--Colors-Primary-Medium); }
 .port-condition-aggregate {
     width: 16px;
     height: 16px;
@@ -739,6 +745,161 @@ path.connection-line.active {
 .condition-remove-btn {
     width: var(--UI-Input-sm);
     height: var(--UI-Input-sm);
+}
+
+/* Agent "Answer: Pick one" */
+.answer-hint {
+    margin-top: var(--UI-Spacing-spacing-xs);
+    color: var(--Colors-Text-Body-Medium);
+    font-size: var(--Fonts-Body-Default-xs);
+}
+
+.choice-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--UI-Spacing-spacing-s);
+}
+
+.choice-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--UI-Spacing-spacing-xs);
+    align-items: center;
+}
+
+.choice-row .input {
+    margin: 0;
+}
+
+.choice-remove-btn {
+    width: var(--UI-Input-sm);
+    height: var(--UI-Input-sm);
+}
+
+.add-choice-btn {
+    width: 100%;
+    margin-top: var(--UI-Spacing-spacing-s);
+    justify-content: center;
+}
+
+.node-choice-exits {
+    border-top: 1px solid var(--Colors-Stroke-Default);
+    padding: var(--UI-Spacing-spacing-xs) var(--UI-Spacing-spacing-ms) var(--UI-Spacing-spacing-s);
+    display: flex;
+    flex-direction: column;
+    gap: var(--UI-Spacing-spacing-xxs);
+}
+
+.node-choice-exits[hidden],
+.node.expanded .node-choice-exits {
+    display: none;
+}
+
+.node-choice-exits-heading {
+    font-size: var(--Fonts-Body-Default-xxs);
+    color: var(--Colors-Text-Body-Medium);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.node-choice-exit {
+    font-size: var(--Fonts-Body-Default-xs);
+    color: var(--Colors-Text-Body-Strong);
+    text-align: right;
+    padding-right: var(--UI-Spacing-spacing-xs);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 20px;
+}
+
+.node-choice-exit.is-empty {
+    color: var(--Colors-Text-Body-Medium);
+    font-style: italic;
+}
+
+/* Merge */
+.node.merge-node {
+    border-style: dashed;
+}
+
+.node.merge-node .node-preview-text {
+    white-space: normal;
+}
+
+.merge-inputs {
+    padding: 0 var(--UI-Spacing-spacing-ms) var(--UI-Spacing-spacing-s);
+    display: flex;
+    flex-direction: column;
+}
+
+/* Results added together: "A + B" stacked into one text. */
+.merge-input {
+    font-size: var(--Fonts-Body-Default-xs);
+    color: var(--Colors-Text-Body-Strong);
+    padding: var(--UI-Spacing-spacing-xxs) var(--UI-Spacing-spacing-s);
+    border: 1px solid var(--Colors-Stroke-Default);
+    border-left: 3px solid var(--Colors-Primary-Medium);
+    border-radius: var(--UI-Radius-radius-xs);
+    background: var(--Colors-Backgrounds-Main-Top);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.merge-plus {
+    align-self: center;
+    font-size: var(--Fonts-Body-Default-sm);
+    font-weight: 600;
+    line-height: 1;
+    color: var(--Colors-Primary-Medium);
+    padding: var(--UI-Spacing-spacing-xxs) 0;
+}
+
+.merge-inputs-empty {
+    font-size: var(--Fonts-Body-Default-xs);
+    color: var(--Colors-Text-Body-Medium);
+    font-style: italic;
+}
+
+/* Note: a sticky note that runs never read */
+/* A yellow tint mixed into the theme's own card colours, so text, icons and
+   buttons keep their light or dark theme contrast. */
+.node.note-node {
+    --note-tint: var(--Colors-Alert-Warning-Default);
+    background: color-mix(in srgb, var(--note-tint) 14%, var(--Colors-Box-Background));
+    border-color: color-mix(in srgb, var(--note-tint) 45%, var(--Colors-Box-Stroke));
+    width: 220px;
+    min-width: 220px;
+    max-width: 220px;
+}
+
+/* The header stays exactly like every other node's (same background, text,
+   icon and buttons); only the body below it is tinted. */
+.node.note-node .node-header {
+    border-bottom-color: color-mix(in srgb, var(--note-tint) 30%, var(--Colors-Stroke-Default));
+}
+
+.node.note-node .note-text::placeholder {
+    color: var(--Colors-Text-Body-Medium);
+}
+
+.note-body {
+    padding: var(--UI-Spacing-spacing-xs) var(--UI-Spacing-spacing-s) var(--UI-Spacing-spacing-s);
+}
+
+.note-text {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 80px;
+    resize: vertical;
+    border: none;
+    background: transparent;
+    color: var(--Colors-Text-Body-Strong);
+    font: inherit;
+    font-size: var(--Fonts-Body-Default-sm);
+    line-height: 1.4;
+    outline: none;
 }
 
 .textarea-input {

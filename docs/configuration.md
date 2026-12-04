@@ -96,6 +96,7 @@ Top-level fields:
 | --- | --- | --- |
 | `defaultModel` | no | Model for new Agent nodes, for nodes that name none, and for nodes whose model is not listed. Must be one of the listed models. Defaults to the first model of a provider that has a key, else the first model. |
 | `providers` | yes | Provider list, in the order models appear in the editor. Must list at least one model. |
+| `features` | no | Which editor features learners see; see [Features](#features). Every feature is shown when it is absent. |
 
 Provider fields:
 
@@ -125,6 +126,38 @@ Several providers of the same type can be configured side by side, for example O
 An Agent node and its subagents may use models from different providers.
 
 The models offered must also be allowed by whatever sits in front of the providers. In a CodeSignal session that is the LLM proxy's model allow-list on the base task; a model this file lists but the proxy refuses fails at run time.
+
+### Features
+
+`features` lets a course start simple and show more in later tasks:
+
+```json
+{
+  "features": {
+    "level": "basics",
+    "overrides": { "merge": true }
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `level` | `basics`, `patterns` or `full` (default). |
+| `overrides` | Turns single features on (`true`) or off (`false`) on top of the level. |
+
+| Feature | What it shows | `basics` | `patterns` | `full` |
+| --- | --- | --- | --- | --- |
+| `condition` | Condition node | yes | yes | yes |
+| `note` | Note node | yes | yes | yes |
+| `pickOne` | An agent's Answer setting (Pick one) | yes | yes | yes |
+| `approval` | User Approval node | | yes | yes |
+| `merge` | Merge node | | yes | yes |
+| `webSearch` | Web Search tool | | yes | yes |
+| `subagents` | Subagents tool | | yes | yes |
+| `modelPicker` | An agent's Model setting (otherwise new agents use `defaultModel`) | | | yes |
+| `reasoningEffort` | An agent's Reasoning Effort setting | | | yes |
+
+A hidden feature is removed from the palette and from agent settings; it is not greyed out. A starting workflow may still use it: its nodes show and run, and an agent that already has a hidden tool or Pick one keeps showing that setting. Unknown feature names and non-boolean overrides are rejected. The report lists the features hidden in the task.
 
 ## `.config/default-workflow.json` (gitignored)
 

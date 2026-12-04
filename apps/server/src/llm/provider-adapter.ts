@@ -15,6 +15,12 @@ export interface AgentRequest {
   reasoningEffort?: string;
   webSearch: boolean;
   subagentTools: SubagentTool[];
+  /**
+   * Set when the agent must pick one of these choices: the adapter asks the
+   * provider for structured output matching `choiceAnswerSchema(choices)` and
+   * returns it as JSON text.
+   */
+  choices?: string[];
   maxOutputTokens?: number;
   refusalFallback?: boolean;
   signal?: AbortSignal;

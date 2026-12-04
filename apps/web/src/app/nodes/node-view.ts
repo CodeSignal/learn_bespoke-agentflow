@@ -9,7 +9,10 @@ import {
 import type { EditorHost } from '../editor-host';
 import {
     canNodeBecomeSubagentTarget,
+    getChoices,
     getConditions,
+    getMergeInputNames,
+    isChoiceAgent,
     isSubagentTargetNode
 } from '@agentflow/workflow-graph';
 import { escapeHtml } from '../markdown';
@@ -36,6 +39,8 @@ export function getDefaultNodeData(type: string, defaultModel: string): Workflow
             };
         case 'approval':
             return { prompt: DEFAULT_APPROVAL_PROMPT, collapsed: true };
+        case 'note':
+            return { text: '' };
         default:
             return { collapsed: true };
     }
@@ -55,6 +60,8 @@ export function getNodeAccessibleName(node: EditorNode): string {
     if (node.type === 'start') return 'Start node';
     if (node.type === 'condition') return 'Condition node';
     if (node.type === 'approval') return 'User Approval node';
+    if (node.type === 'merge') return 'Merge node';
+    if (node.type === 'note') return 'Note';
     return `${node.type} node`;
 }
 
@@ -66,17 +73,19 @@ export function getNodeLabel(node: EditorNode): string {
     if (node.type === 'start') return '<span class="icon icon-lesson-introduction icon-primary"></span>Start';
     if (node.type === 'condition') return '<span class="icon icon-path icon-primary"></span>Condition';
     if (node.type === 'approval') return '<span class="icon icon-chermark-badge icon-primary"></span>User Approval';
+    if (node.type === 'merge') return '<span class="icon icon-list icon-primary"></span>Merge';
+    if (node.type === 'note') return '<span class="icon icon-practice-open-text icon-primary"></span>Note';
     return `<span class="icon icon-primary"></span>${escapeHtml(String(node.type))}`;
 }
 
-export function getNodePreviewHTML(node: EditorNode, modelLabels: Record<string, string> = {}): string {
+export function getNodePreviewHTML(node: EditorNode, modelLabels: Record<string, string> = {}, showModel = true): string {
     const data = node.data ?? {};
     let text: string;
     if (node.type === 'agent') {
         const name = (data.agentName || 'Agent').trim();
         const modelId = data.model;
         const model = modelId ? (modelLabels[modelId] ?? modelId) : 'Default model';
-        text = `${escapeHtml(name)} • ${escapeHtml(model)}`;
+        text = showModel ? `${escapeHtml(name)} • ${escapeHtml(model)}` : escapeHtml(name);
     } else if (node.type === 'condition') {
         const conditions = getConditions(node);
         if (conditions.length === 1) {
@@ -90,6 +99,8 @@ export function getNodePreviewHTML(node: EditorNode, modelLabels: Record<string,
         text = escapeHtml(data.prompt || 'Approval message required');
     } else if (node.type === 'start') {
         text = 'Uses Initial Prompt';
+    } else if (node.type === 'merge') {
+        text = 'Waits for every branch, then sends their results on as one text:';
     } else {
         text = 'Configure this node';
     }
@@ -113,16 +124,51 @@ const ARROW_KEY_DELTAS: Record<string, [number, number]> = {
 
 /** Renders node elements on the canvas (header, preview, form body, ports). */
 export class NodeView {
+    /**
+     * Connectors are placed by measuring the node, so when a node changes size
+     * (a prompt box resized or grown, a form rebuilt) its connectors and lines
+     * are placed again.
+     */
+    private readonly resizeObserver: ResizeObserver | null =
+        typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => this.onNodesResized(entries));
+
+    private readonly resizedNodeIds = new Set<string>();
+
+    private resizeFrame: number | null = null;
+
     constructor(
         private readonly host: EditorHost,
         private readonly forms: NodeForms
     ) {}
 
+    private onNodesResized(entries: ResizeObserverEntry[]): void {
+        for (const entry of entries) {
+            const el = entry.target as HTMLElement;
+            if (!el.isConnected) {
+                this.resizeObserver?.unobserve(el);
+                continue;
+            }
+            if (el.dataset.nodeId) this.resizedNodeIds.add(el.dataset.nodeId);
+        }
+        if (this.resizedNodeIds.size === 0 || this.resizeFrame !== null) return;
+        this.resizeFrame = window.requestAnimationFrame(() => {
+            this.resizeFrame = null;
+            const ids = [...this.resizedNodeIds];
+            this.resizedNodeIds.clear();
+            for (const id of ids) {
+                const node = this.host.store.nodes.find((candidate) => candidate.id === id);
+                if (node) this.refreshNodePorts(node);
+            }
+            this.host.scheduleConnectionLayoutSync();
+        });
+    }
+
     renderNode(node: EditorNode): void {
         const { host } = this;
         const { nodes, connections } = host.store;
         const el = document.createElement('div');
-        el.className = `node box card shadowed ${node.type === 'start' ? 'start-node' : ''}`;
+        const typeClass = node.type === 'start' ? 'start-node' : node.type === 'note' ? 'note-node' : node.type === 'merge' ? 'merge-node' : '';
+        el.className = `node box card shadowed ${typeClass}`;
         el.id = node.id;
         el.style.left = `${node.x}px`;
         el.style.top = `${node.y}px`;
@@ -236,10 +282,16 @@ export class NodeView {
             }
         });
 
+        if (node.type === 'note') {
+            el.appendChild(this.renderNoteBody(node));
+            if (host.nodesLayer) host.nodesLayer.appendChild(el);
+            return;
+        }
+
         // Preview (Collapsed State)
         const preview = document.createElement('div');
         preview.className = 'node-preview';
-        preview.innerHTML = getNodePreviewHTML(node, this.host.store.modelLabels);
+        preview.innerHTML = getNodePreviewHTML(node, this.host.store.modelLabels, this.host.store.features.modelPicker);
         el.appendChild(preview);
 
         // Body (Form) - Only visible when expanded
@@ -247,6 +299,19 @@ export class NodeView {
         body.className = 'node-body node-form';
         this.forms.renderNodeForm(node, body);
         el.appendChild(body);
+
+        if (node.type === 'merge') {
+            const inputs = document.createElement('div');
+            inputs.className = 'merge-inputs';
+            el.appendChild(inputs);
+            this.renderMergeInputs(node, inputs);
+        }
+
+        // Exits of an agent that picks one of its choices, shown in both states.
+        const exits = document.createElement('div');
+        exits.className = 'node-choice-exits';
+        el.appendChild(exits);
+        this.renderChoiceExits(node, exits);
 
         this.syncCollapseState(node, el);
 
@@ -256,6 +321,93 @@ export class NodeView {
 
         // Render ports after mount so row-based offsets can be measured correctly.
         this.renderPorts(node, el);
+        this.resizeObserver?.observe(el);
+    }
+
+    /** A sticky note: free text on the canvas that runs never read. */
+    private renderNoteBody(node: EditorNode): HTMLElement {
+        const body = document.createElement('div');
+        body.className = 'note-body';
+        const textarea = document.createElement('textarea');
+        textarea.className = 'note-text';
+        textarea.placeholder = 'Write a note…';
+        textarea.setAttribute('aria-label', 'Note text');
+        textarea.value = typeof node.data?.text === 'string' ? node.data.text : '';
+        textarea.rows = 4;
+        textarea.addEventListener('input', () => {
+            if (!node.data) node.data = {};
+            node.data.text = textarea.value;
+            this.host.scheduleSave();
+        });
+        // Typing and selecting text must not drag or deselect the note.
+        textarea.addEventListener('mousedown', (e) => e.stopPropagation());
+        textarea.addEventListener('focus', () => this.host.selectNode(node.id));
+        body.appendChild(textarea);
+        return body;
+    }
+
+    /**
+     * What a Merge node will send on: one block per incoming branch, in the
+     * order of its output, so the card shows the results are stacked together.
+     */
+    renderMergeInputs(node: EditorNode, container: HTMLElement | null = null): void {
+        const inputs = container ?? document.getElementById(node.id)?.querySelector<HTMLElement>('.merge-inputs');
+        if (!inputs) return;
+        const { nodes, connections } = this.host.store;
+        const names = getMergeInputNames(node.id, nodes, connections);
+        const signature = JSON.stringify(names);
+        if (inputs.dataset.signature === signature) return;
+        inputs.dataset.signature = signature;
+        inputs.innerHTML = '';
+        if (names.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'merge-inputs-empty';
+            empty.textContent = 'Connect two or more branches into this node.';
+            inputs.appendChild(empty);
+            return;
+        }
+        names.forEach((name, index) => {
+            if (index > 0) {
+                const plus = document.createElement('div');
+                plus.className = 'merge-plus';
+                plus.setAttribute('aria-hidden', 'true');
+                plus.textContent = '+';
+                inputs.appendChild(plus);
+            }
+            const block = document.createElement('div');
+            block.className = 'merge-input';
+            block.textContent = `${name}'s result`;
+            inputs.appendChild(block);
+        });
+    }
+
+    /** Refreshes every Merge card, after connections, positions or agent names changed. */
+    refreshMergeInputs(): void {
+        this.host.store.nodes
+            .filter((node) => node.type === 'merge')
+            .forEach((node) => this.renderMergeInputs(node));
+    }
+
+    /** One row per choice, each with its exit connector (added by `renderPorts`). */
+    renderChoiceExits(node: EditorNode, container: HTMLElement | null = null): void {
+        const exits = container ?? document.getElementById(node.id)?.querySelector<HTMLElement>('.node-choice-exits');
+        if (!exits) return;
+        exits.innerHTML = '';
+        const picksOne = isChoiceAgent(node);
+        exits.hidden = !picksOne;
+        if (!picksOne) return;
+        const heading = document.createElement('div');
+        heading.className = 'node-choice-exits-heading';
+        heading.textContent = 'Picks one';
+        exits.appendChild(heading);
+        getChoices(node).forEach((choice, index) => {
+            const row = document.createElement('div');
+            row.className = 'node-choice-exit';
+            row.dataset.index = String(index);
+            row.textContent = choice.trim() || `Choice ${index + 1}`;
+            row.classList.toggle('is-empty', !choice.trim());
+            exits.appendChild(row);
+        });
     }
 
     /** Reflects `node.data.collapsed` on the node element and its settings button. */
@@ -280,6 +432,7 @@ export class NodeView {
     refreshNodePorts(node: EditorNode): void {
         const el = document.getElementById(node.id);
         if (!el) return;
+        this.renderChoiceExits(node);
         el.querySelectorAll('.port').forEach((port) => port.remove());
         this.renderPorts(node, el);
     }
@@ -306,7 +459,8 @@ export class NodeView {
         const el = document.getElementById(node.id);
         if (!el) return;
         const preview = el.querySelector('.node-preview');
-        if (preview) preview.innerHTML = getNodePreviewHTML(node, this.host.store.modelLabels);
+        if (preview) preview.innerHTML = getNodePreviewHTML(node, this.host.store.modelLabels, this.host.store.features.modelPicker);
+        if (node.type === 'agent') this.refreshMergeInputs();
         this.host.scheduleSave();
     }
 }

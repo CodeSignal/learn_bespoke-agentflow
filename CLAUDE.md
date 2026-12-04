@@ -6,7 +6,7 @@ This file provides guidance to Claude Code when working in this repository.
 
 AgentFlow is a visual workflow editor and runtime for LLM pipelines.
 
-Users compose workflows with `Start`, `Agent`, `Condition`, and `Approval` nodes, then execute server-side with persisted run records.
+Users compose workflows with `Start`, `Agent`, `Condition`, `Approval` and `Merge` nodes, plus `Note`s, then execute server-side with persisted run records.
 The UI's `Condition` node is runtime node type `"condition"`. Workflows and run records saved before the rename use `"if"`; the editor and engine convert it on load.
 
 ## Monorepo Layout

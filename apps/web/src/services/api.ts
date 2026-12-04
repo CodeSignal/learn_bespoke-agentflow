@@ -1,3 +1,4 @@
+import type { FeatureFlags } from '@agentflow/workflow-graph';
 import type { ApprovalInput, WorkflowGraph, WorkflowLogEntry, WorkflowRunResult } from '@agentflow/types';
 import { SseParser } from './sse';
 
@@ -163,6 +164,8 @@ export type Provider = {
 export type AppConfig = {
   defaultModel?: string;
   providers?: Provider[];
+  /** What learners can use, from the `features` section of the configuration. */
+  features?: Partial<FeatureFlags>;
 };
 
 /** Throws with the server's explanation when `.config/config.json` is missing or invalid. */
