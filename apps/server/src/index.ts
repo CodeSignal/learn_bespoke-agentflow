@@ -26,7 +26,6 @@ function readConfig(store: ConfigStore): ConfigSnapshot | undefined {
 
 function logProviders(snapshot: ConfigSnapshot): void {
   for (const provider of snapshot.config.providers) {
-    if (!provider.enabled) continue;
     if (snapshot.isAvailable(provider)) {
       logger.info('%s enabled with %d models (%s detected)', provider.name, provider.models.length, provider.apiKeyEnv);
     } else {
@@ -55,7 +54,8 @@ async function bootstrap() {
       const current = readConfig(configStore);
       return current ? resolveAgentModels(current, graph) : {};
     },
-    getPublicConfig: () => readConfig(configStore)?.toPublic(),
+    // Throws on a missing or invalid file, so the editor can show why.
+    getPublicConfig: () => configStore.get().toPublic(),
     getDefaultModel: () => readConfig(configStore)?.defaultModel
   });
 

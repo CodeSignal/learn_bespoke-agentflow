@@ -22,7 +22,6 @@ export interface ProviderConfig {
   id: string;
   name: string;
   type: ProviderType;
-  enabled: boolean;
   /** Name of the environment variable that holds the API key. Keys never live in the file. */
   apiKeyEnv: string;
   /** Optional API base URL, for a proxy or an OpenAI-compatible service. */
@@ -32,11 +31,13 @@ export interface ProviderConfig {
   models: ModelConfig[];
 }
 
+/**
+ * `.config/config.json`: the one place that lists the models the app offers.
+ * There is no built-in model list: without this file, agents cannot run.
+ */
 export interface AppConfig {
-  /** Model used by agent nodes that do not name one. Defaults to the first available model. */
+  /** Model for agent nodes that name none or name one the file does not list. Defaults to the first available model. */
   defaultModel?: string;
-  /** Maps model ids found in older saved workflows to current ones. */
-  modelAliases: Record<string, string>;
   providers: ProviderConfig[];
 }
 
@@ -52,8 +53,28 @@ const DEFAULT_API_KEY_ENV: Record<ProviderType, string> = {
   anthropic: 'ANTHROPIC_API_KEY'
 };
 
+const CONFIG_FIELDS = ['defaultModel', 'providers'];
+const PROVIDER_FIELDS = ['id', 'name', 'type', 'apiKeyEnv', 'baseUrl', 'api', 'models'];
+const MODEL_FIELDS = ['id', 'name', 'reasoningEfforts', 'defaultReasoningEffort', 'maxOutputTokens', 'refusalFallback'];
+
+/** Fields older files used, with what to do instead. */
+const REMOVED_FIELDS: Record<string, string> = {
+  modelAliases: 'remove it: a workflow that names a model the file does not list runs on the default model',
+  enabled: 'remove it, and remove the provider to stop offering its models'
+};
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Unknown fields are errors, so a misspelt field cannot be silently ignored. */
+function rejectUnknownFields(raw: Record<string, unknown>, allowed: string[], where: string): void {
+  for (const key of Object.keys(raw)) {
+    if (allowed.includes(key)) continue;
+    const label = where ? `${where}.${key}` : key;
+    const removed = REMOVED_FIELDS[key];
+    throw new ConfigError(removed ? `${label} is no longer supported; ${removed}.` : `${label} is not a known field.`);
+  }
 }
 
 function requireString(value: unknown, where: string): string {
@@ -70,6 +91,7 @@ function optionalString(value: unknown, where: string): string | undefined {
 
 function parseModel(raw: unknown, where: string): ModelConfig {
   if (!isObject(raw)) throw new ConfigError(`${where} must be an object.`);
+  rejectUnknownFields(raw, MODEL_FIELDS, where);
   const id = requireString(raw.id, `${where}.id`);
   const efforts = raw.reasoningEfforts ?? [];
   if (!Array.isArray(efforts) || efforts.some((effort) => typeof effort !== 'string' || !effort)) {
@@ -86,6 +108,9 @@ function parseModel(raw: unknown, where: string): ModelConfig {
   ) {
     throw new ConfigError(`${where}.maxOutputTokens must be a positive integer.`);
   }
+  if (raw.refusalFallback !== undefined && typeof raw.refusalFallback !== 'boolean') {
+    throw new ConfigError(`${where}.refusalFallback must be true or false.`);
+  }
   return {
     id,
     name: optionalString(raw.name, `${where}.name`) ?? id,
@@ -98,9 +123,9 @@ function parseModel(raw: unknown, where: string): ModelConfig {
 
 function parseProvider(raw: unknown, where: string): ProviderConfig {
   if (!isObject(raw)) throw new ConfigError(`${where} must be an object.`);
+  rejectUnknownFields(raw, PROVIDER_FIELDS, where);
   const id = requireString(raw.id, `${where}.id`);
-  // `type` may be omitted when the id already names a supported provider,
-  // which is how configuration files written before `type` existed look.
+  // `type` may be omitted when the id already names a supported provider.
   const type = optionalString(raw.type, `${where}.type`) ?? id;
   if (type !== 'openai' && type !== 'anthropic') {
     throw new ConfigError(`${where}.type must be "openai" or "anthropic" (got "${type}").`);
@@ -114,7 +139,6 @@ function parseProvider(raw: unknown, where: string): ProviderConfig {
     id,
     name: optionalString(raw.name, `${where}.name`) ?? id,
     type,
-    enabled: raw.enabled !== false,
     apiKeyEnv: optionalString(raw.apiKeyEnv, `${where}.apiKeyEnv`) ?? DEFAULT_API_KEY_ENV[type],
     baseUrl: optionalString(raw.baseUrl, `${where}.baseUrl`),
     api,
@@ -127,6 +151,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
   if (!isObject(raw) || !Array.isArray(raw.providers)) {
     throw new ConfigError('config.json must be an object with a "providers" array.');
   }
+  rejectUnknownFields(raw, CONFIG_FIELDS, '');
   const providers = raw.providers.map((provider, index) => parseProvider(provider, `providers[${index}]`));
 
   const providerIds = new Set<string>();
@@ -134,7 +159,6 @@ export function parseAppConfig(raw: unknown): AppConfig {
   for (const provider of providers) {
     if (providerIds.has(provider.id)) throw new ConfigError(`Provider id "${provider.id}" is duplicated.`);
     providerIds.add(provider.id);
-    if (!provider.enabled) continue;
     for (const model of provider.models) {
       const owner = modelOwners.get(model.id);
       if (owner) {
@@ -143,25 +167,14 @@ export function parseAppConfig(raw: unknown): AppConfig {
       modelOwners.set(model.id, provider.id);
     }
   }
-
-  const modelAliases: Record<string, string> = {};
-  if (raw.modelAliases !== undefined) {
-    if (!isObject(raw.modelAliases)) throw new ConfigError('modelAliases must be an object.');
-    for (const [alias, target] of Object.entries(raw.modelAliases)) {
-      const targetId = requireString(target, `modelAliases["${alias}"]`);
-      if (!modelOwners.has(targetId)) {
-        throw new ConfigError(`modelAliases["${alias}"] points to "${targetId}", which no enabled provider lists.`);
-      }
-      modelAliases[alias] = targetId;
-    }
-  }
+  if (modelOwners.size === 0) throw new ConfigError('config.json lists no models.');
 
   const defaultModel = optionalString(raw.defaultModel, 'defaultModel');
   if (defaultModel && !modelOwners.has(defaultModel)) {
-    throw new ConfigError(`defaultModel "${defaultModel}" is not listed by any enabled provider.`);
+    throw new ConfigError(`defaultModel "${defaultModel}" is not one of the listed models.`);
   }
 
-  return { defaultModel, modelAliases, providers };
+  return { defaultModel, providers };
 }
 
 export interface ResolvedModel {
@@ -187,53 +200,56 @@ export class ConfigSnapshot {
   }
 
   isAvailable(provider: ProviderConfig): boolean {
-    return provider.enabled && this.apiKey(provider) !== '';
+    return this.apiKey(provider) !== '';
   }
 
-  /** The configured default, or the first model of a provider that has a key. */
+  /** The configured default, or the first model of a provider that has a key, or the first model. */
   get defaultModel(): string | undefined {
     if (this.config.defaultModel) return this.config.defaultModel;
-    const enabled = this.config.providers.filter((provider) => provider.enabled);
-    const preferred = enabled.find((provider) => this.isAvailable(provider) && provider.models.length > 0);
-    return (preferred ?? enabled.find((provider) => provider.models.length > 0))?.models[0]?.id;
+    const providers = this.config.providers.filter((provider) => provider.models.length > 0);
+    return (providers.find((provider) => this.isAvailable(provider)) ?? providers[0])?.models[0]?.id;
   }
 
+  private find(modelId: string): { provider: ProviderConfig; model: ModelConfig } | undefined {
+    for (const provider of this.config.providers) {
+      const model = provider.models.find((candidate) => candidate.id === modelId);
+      if (model) return { provider, model };
+    }
+    return undefined;
+  }
+
+  /**
+   * The model an agent runs with: the one it names if the file lists it,
+   * otherwise the default model. A workflow saved before a model was removed
+   * from the file therefore keeps running.
+   */
   lookup(requestedModel: string | undefined): ModelLookup {
-    const requested = requestedModel?.trim() || this.defaultModel;
-    if (!requested) {
+    const requested = requestedModel?.trim();
+    const listed = requested ? this.find(requested) : undefined;
+    const defaultModel = this.defaultModel;
+    const found = listed ?? (defaultModel ? this.find(defaultModel) : undefined);
+    if (!found) {
       return { ok: false, reason: 'unknown_model', message: 'No models are configured in .config/config.json.' };
     }
-    const modelId = this.config.modelAliases[requested] ?? requested;
-    for (const provider of this.config.providers) {
-      if (!provider.enabled) continue;
-      const model = provider.models.find((candidate) => candidate.id === modelId);
-      if (!model) continue;
-      const apiKey = this.apiKey(provider);
-      if (!apiKey) {
-        return {
-          ok: false,
-          reason: 'missing_key',
-          message: `${provider.apiKeyEnv} is required to run Agent nodes that use ${provider.name} models.`
-        };
-      }
-      return { ok: true, resolved: { provider, model, apiKey } };
+    const { provider, model } = found;
+    const apiKey = this.apiKey(provider);
+    if (!apiKey) {
+      return {
+        ok: false,
+        reason: 'missing_key',
+        message: `${provider.apiKeyEnv} is required to run Agent nodes that use ${provider.name} models.`
+      };
     }
-    return {
-      ok: false,
-      reason: 'unknown_model',
-      message: `Model "${requested}" is not listed by any enabled provider in .config/config.json.`
-    };
+    return { ok: true, resolved: { provider, model, apiKey } };
   }
 
   /** What the browser receives: no key names, no base URLs. */
   toPublic(): PublicAppConfig {
     return {
       defaultModel: this.defaultModel,
-      modelAliases: this.config.modelAliases,
       providers: this.config.providers.map((provider) => ({
         id: provider.id,
         name: provider.name,
-        enabled: provider.enabled,
         available: this.isAvailable(provider),
         models: provider.models.map((model) => ({
           id: model.id,
@@ -248,11 +264,9 @@ export class ConfigSnapshot {
 
 export interface PublicAppConfig {
   defaultModel?: string;
-  modelAliases: Record<string, string>;
   providers: Array<{
     id: string;
     name: string;
-    enabled: boolean;
     available: boolean;
     models: Array<Pick<ModelConfig, 'id' | 'name' | 'reasoningEfforts' | 'defaultReasoningEffort'>>;
   }>;
@@ -297,8 +311,8 @@ export class ConfigStore {
 }
 
 /**
- * The model id each agent node of `graph` runs with, after aliases and the
- * default model. Nodes whose model cannot be resolved are left out.
+ * The model id each agent node of `graph` runs with: its own if listed,
+ * otherwise the default model. Nodes whose model cannot be resolved are left out.
  */
 export function resolveAgentModels(snapshot: ConfigSnapshot, graph: WorkflowGraph): Record<string, string> {
   const models: Record<string, string> = {};

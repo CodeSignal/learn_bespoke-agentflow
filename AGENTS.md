@@ -68,7 +68,7 @@ Server routes:
 
 - Set the API key of each provider you use (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) before running agent workflows.
 - Providers and models live in `.config/config.json`; keys stay in the environment, named by each provider's `apiKeyEnv`.
-- Do not hard-code model ids in source: add them to `.config/config.json` (and `modelAliases` for retired ids).
+- Do not hard-code model ids in source: `.config/config.json` is the only model list. A node whose model is no longer listed runs on the default model.
 - Never commit secrets, `.env` files, or generated data from `data/runs/`.
 
 ## Design System Policy

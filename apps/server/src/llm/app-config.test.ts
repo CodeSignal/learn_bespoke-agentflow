@@ -6,7 +6,6 @@ import { ConfigError, ConfigSnapshot, ConfigStore, parseAppConfig } from './app-
 
 const twoProviders = {
   defaultModel: 'claude-a',
-  modelAliases: { 'old-model': 'gpt-a' },
   providers: [
     {
       id: 'openai',
@@ -23,17 +22,12 @@ const twoProviders = {
 };
 
 describe('parseAppConfig', () => {
-  it('fills in defaults so files written before provider types existed still load', () => {
+  it('fills in the type, key variable and API when the provider id names them', () => {
     const config = parseAppConfig({
-      providers: [{ id: 'openai', name: 'OpenAI', enabled: true, models: [{ id: 'gpt-5', name: 'GPT-5', reasoningEfforts: ['low'] }] }]
+      providers: [{ id: 'openai', name: 'OpenAI', models: [{ id: 'gpt-5', name: 'GPT-5', reasoningEfforts: ['low'] }] }]
     });
-    expect(config.providers[0]).toMatchObject({
-      type: 'openai',
-      apiKeyEnv: 'OPENAI_API_KEY',
-      api: 'responses',
-      enabled: true
-    });
-    expect(config.modelAliases).toEqual({});
+    expect(config.providers[0]).toMatchObject({ type: 'openai', apiKeyEnv: 'OPENAI_API_KEY', api: 'responses' });
+    expect(config.defaultModel).toBeUndefined();
   });
 
   it('reads provider and model options', () => {
@@ -56,20 +50,15 @@ describe('parseAppConfig', () => {
     [{ providers: [{ id: 'openai', models: [{ id: 'm' }] }, { id: 'openai', models: [] }] }, /Provider id "openai" is duplicated/],
     [{ providers: [{ id: 'a', type: 'openai', models: [{ id: 'm' }] }, { id: 'b', type: 'openai', models: [{ id: 'm' }] }] }, /listed by both "a" and "b"/],
     [{ defaultModel: 'nope', providers: [{ id: 'openai', models: [{ id: 'm' }] }] }, /defaultModel "nope"/],
-    [{ modelAliases: { old: 'nope' }, providers: [{ id: 'openai', models: [{ id: 'm' }] }] }, /modelAliases\["old"\]/]
+    [{ providers: [{ id: 'openai', models: [] }] }, /lists no models/],
+    [{ modelAliases: { old: 'm' }, providers: [{ id: 'openai', models: [{ id: 'm' }] }] }, /modelAliases is no longer supported/],
+    [{ providers: [{ id: 'openai', enabled: false, models: [{ id: 'm' }] }] }, /providers\[0\]\.enabled is no longer supported/],
+    [{ defaultModle: 'm', providers: [{ id: 'openai', models: [{ id: 'm' }] }] }, /defaultModle is not a known field/],
+    [{ providers: [{ id: 'openai', models: [{ id: 'm', reasoningEffort: 'low' }] }] }, /models\[0\]\.reasoningEffort is not a known field/],
+    [{ providers: [{ id: 'anthropic', models: [{ id: 'm', refusalFallback: 'yes' }] }] }, /refusalFallback must be true or false/]
   ])('rejects invalid configuration %#', (raw, message) => {
     expect(() => parseAppConfig(raw)).toThrow(ConfigError);
     expect(() => parseAppConfig(raw)).toThrow(message);
-  });
-
-  it('allows the same model id in a disabled provider', () => {
-    const config = parseAppConfig({
-      providers: [
-        { id: 'a', type: 'openai', models: [{ id: 'm' }] },
-        { id: 'b', type: 'openai', enabled: false, models: [{ id: 'm' }] }
-      ]
-    });
-    expect(config.providers).toHaveLength(2);
   });
 });
 
@@ -81,21 +70,21 @@ describe('ConfigSnapshot', () => {
     expect(lookup).toMatchObject({ ok: true, resolved: { provider: { id: 'openai' }, model: { id: 'gpt-a' }, apiKey: 'sk-test' } });
   });
 
-  it('follows aliases and falls back to the default model', () => {
+  it('runs a missing or unlisted model on the default model', () => {
     const both = snapshot({ OPENAI_API_KEY: 'a', ANTHROPIC_API_KEY: 'b' });
-    expect(both.lookup('old-model')).toMatchObject({ ok: true, resolved: { model: { id: 'gpt-a' } } });
+    expect(both.lookup('gpt-retired')).toMatchObject({ ok: true, resolved: { model: { id: 'claude-a' } } });
     expect(both.lookup(undefined)).toMatchObject({ ok: true, resolved: { model: { id: 'claude-a' } } });
     expect(both.lookup('  ')).toMatchObject({ ok: true, resolved: { model: { id: 'claude-a' } } });
   });
 
-  it('explains a missing key and an unknown model', () => {
+  it('explains a missing key', () => {
     const noKeys = snapshot({});
     expect(noKeys.lookup('claude-a')).toEqual({
       ok: false,
       reason: 'missing_key',
       message: 'ANTHROPIC_API_KEY is required to run Agent nodes that use Anthropic models.'
     });
-    expect(noKeys.lookup('gpt-99')).toMatchObject({ ok: false, reason: 'unknown_model' });
+    expect(noKeys.lookup('gpt-retired')).toMatchObject({ ok: false, reason: 'missing_key' });
   });
 
   it('prefers a provider with a key when no default model is configured', () => {
@@ -141,6 +130,7 @@ describe('ConfigStore', () => {
   it('accepts the configuration shipped with the project', () => {
     const shipped = ConfigStore.forProject(path.resolve(import.meta.dirname, '../../../..'), {}).get();
     expect(shipped.config.providers.map((p) => p.type)).toEqual(['openai', 'anthropic']);
+    expect(shipped.defaultModel).toBe(shipped.config.providers[0].models[0].id);
     expect(shipped.lookup(undefined)).toMatchObject({ ok: false, reason: 'missing_key' });
   });
 });

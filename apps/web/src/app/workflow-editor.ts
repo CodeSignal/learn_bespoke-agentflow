@@ -6,17 +6,13 @@
 
 import type { WorkflowConnection } from '@agentflow/types';
 import { fetchConfig } from '../services/api';
-import { applyModelAliases, buildModelCatalog } from './model-catalog';
+import { buildModelCatalog, replaceUnlistedModels } from './model-catalog';
 import { ConnectionsController } from './canvas/connections';
 import { ViewportController } from './canvas/viewport';
 import { ChatView } from './chat/chat-view';
 import {
     CANVAS_MESSAGE_TIMEOUT_MS,
     COLLAPSED_NODE_FALLBACK_HEIGHT,
-    DEFAULT_MODEL,
-    DEFAULT_MODEL_EFFORTS,
-    DEFAULT_MODEL_LABELS,
-    DEFAULT_MODEL_OPTIONS,
     DEFAULT_RIGHT_PANEL_WIDTH,
     DUPLICATE_NODE_MIN_WORLD_Y,
     DUPLICATE_NODE_SPACING,
@@ -63,7 +59,11 @@ function getErrorMessage(error: unknown): string {
 export class WorkflowEditor implements EditorHost {
     readonly store: EditorStore;
 
-    private modelAliases: Record<string, string> = {};
+    /** Every model id the configuration lists. */
+    private listedModels: string[] = [];
+
+    /** Why the model configuration could not be loaded; agents cannot run until it is fixed. */
+    private configError: string | null = null;
 
     readonly viewport: ViewportController;
 
@@ -133,12 +133,12 @@ export class WorkflowEditor implements EditorHost {
             nextNodeId: 1,
             selectedNodeId: null,
             selectedConnection: null,
-            modelOptions: [...DEFAULT_MODEL_OPTIONS],
-            modelEfforts: { ...DEFAULT_MODEL_EFFORTS },
-            modelLabels: { ...DEFAULT_MODEL_LABELS },
+            modelOptions: [],
+            modelEfforts: {},
+            modelLabels: {},
             modelProviders: {},
             modelDefaultEfforts: {},
-            defaultModel: DEFAULT_MODEL
+            defaultModel: ''
         };
 
         // DOM Elements
@@ -185,7 +185,7 @@ export class WorkflowEditor implements EditorHost {
         this.addDefaultStartNode();
         this.loadConfig().then(async () => {
             await this.loadInitialWorkflow();
-            this.applyModelAliases();
+            this.replaceUnlistedModels();
             this.stateReady = true;
             this.history.reset(this.getGraph());
             this.saveWorkflowState();
@@ -344,7 +344,8 @@ export class WorkflowEditor implements EditorHost {
                 'Workflow is paused waiting for approval. Approve, reject, or cancel the run.'
             );
         } else {
-            const disabledReason = getRunDisableReason(this.store.nodes, this.store.connections);
+            const disabledReason =
+                this.configError ?? getRunDisableReason(this.store.nodes, this.store.connections);
             this.runButton.innerHTML = 'Run Workflow <span class="icon icon-rocket icon-small" aria-hidden="true"></span>';
             this.runButton.disabled = Boolean(disabledReason);
             this.setButtonHint(this.runButton, 'data-disabled-hint', disabledReason);
@@ -641,21 +642,25 @@ export class WorkflowEditor implements EditorHost {
     private async loadConfig(): Promise<void> {
         try {
             const catalog = buildModelCatalog(await fetchConfig());
-            if (!catalog) return;
+            if (!catalog) throw new Error('.config/config.json lists no models.');
             this.store.modelOptions = catalog.options;
             this.store.modelEfforts = catalog.efforts;
             this.store.modelLabels = catalog.labels;
             this.store.modelProviders = catalog.providers;
             this.store.modelDefaultEfforts = catalog.defaultEfforts;
             this.store.defaultModel = catalog.defaultModel;
-            this.modelAliases = catalog.aliases;
-        } catch {
-            // keep hardcoded defaults
+            this.listedModels = catalog.listed;
+            this.configError = null;
+        } catch (error) {
+            // No built-in model list to fall back on: say why and keep Run disabled.
+            this.configError = `Models are not configured: ${getErrorMessage(error)}`;
+            console.error(this.configError);
         }
+        this.updateRunButton();
     }
 
-    private applyModelAliases(): void {
-        if (applyModelAliases(this.store.nodes, this.modelAliases, this.store.modelOptions)) {
+    private replaceUnlistedModels(): void {
+        if (replaceUnlistedModels(this.store.nodes, this.listedModels, this.store.defaultModel)) {
             this.render();
         }
     }

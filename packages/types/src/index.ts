@@ -100,7 +100,7 @@ export interface WorkflowRunRecord {
   /** `workflowFingerprint()` of `workflow`, to match the run to a saved workflow. Since 2. */
   workflowFingerprint?: string;
   workflow: WorkflowGraph;
-  /** Model id each agent node ran with, after aliases and the default model. Since 2. */
+  /** Model id each agent node ran with: its own if listed, otherwise the default model. Since 2. */
   models?: Record<string, string>;
   logs: WorkflowLogEntry[];
   status: WorkflowStatus;

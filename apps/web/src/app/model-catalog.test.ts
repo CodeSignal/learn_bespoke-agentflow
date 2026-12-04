@@ -1,40 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfig } from '../services/api';
-import { applyModelAliases, buildModelCatalog, buildModelPickerItems } from './model-catalog';
+import { buildModelCatalog, buildModelPickerItems, replaceUnlistedModels } from './model-catalog';
 import type { EditorNode } from './types';
 
 const config: AppConfig = {
   defaultModel: 'claude-a',
-  modelAliases: { 'gpt-old': 'gpt-a' },
   providers: [
     {
       id: 'openai',
       name: 'OpenAI',
-      enabled: true,
       available: true,
       models: [{ id: 'gpt-a', name: 'GPT A', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' }]
     },
     {
       id: 'anthropic',
       name: 'Anthropic',
-      enabled: true,
       available: true,
       models: [{ id: 'claude-a', name: 'Claude A', reasoningEfforts: ['medium'] }]
-    },
-    { id: 'off', name: 'Off', enabled: false, models: [{ id: 'hidden', name: 'Hidden', reasoningEfforts: [] }] }
+    }
   ]
 };
 
 describe('buildModelCatalog', () => {
-  it('lists models from every enabled provider with labels, efforts and the default', () => {
+  it('lists models from every provider with labels, efforts and the default', () => {
     expect(buildModelCatalog(config)).toEqual({
       options: ['gpt-a', 'claude-a'],
+      listed: ['gpt-a', 'claude-a'],
       efforts: { 'gpt-a': ['low', 'high'], 'claude-a': ['medium'] },
       labels: { 'gpt-a': 'GPT A', 'claude-a': 'Claude A' },
       providers: { 'gpt-a': 'OpenAI', 'claude-a': 'Anthropic' },
       defaultEfforts: { 'gpt-a': 'low' },
-      defaultModel: 'claude-a',
-      aliases: { 'gpt-old': 'gpt-a' }
+      defaultModel: 'claude-a'
     });
   });
 
@@ -44,6 +40,7 @@ describe('buildModelCatalog', () => {
       providers: config.providers!.map((p) => (p.id === 'anthropic' ? { ...p, available: false } : p))
     });
     expect(catalog?.options).toEqual(['gpt-a']);
+    expect(catalog?.listed).toEqual(['gpt-a', 'claude-a']);
     expect(catalog?.defaultModel).toBe('gpt-a');
   });
 
@@ -55,16 +52,16 @@ describe('buildModelCatalog', () => {
     expect(catalog?.options).toEqual(['gpt-a', 'claude-a']);
   });
 
-  it('accepts the older configuration shape without availability, aliases or a default', () => {
+  it('uses the first model when no default is given', () => {
     const catalog = buildModelCatalog({
-      providers: [{ id: 'openai', name: 'OpenAI', enabled: true, models: [{ id: 'gpt-5', name: 'GPT-5', reasoningEfforts: ['low'] }] }]
+      providers: [{ id: 'openai', name: 'OpenAI', models: [{ id: 'gpt-5', name: 'GPT-5', reasoningEfforts: ['low'] }] }]
     });
-    expect(catalog).toMatchObject({ options: ['gpt-5'], defaultModel: 'gpt-5', aliases: {} });
+    expect(catalog).toMatchObject({ options: ['gpt-5'], defaultModel: 'gpt-5' });
   });
 
   it('returns null when nothing is configured', () => {
     expect(buildModelCatalog({})).toBeNull();
-    expect(buildModelCatalog({ providers: [{ id: 'x', name: 'X', enabled: true, models: [] }] })).toBeNull();
+    expect(buildModelCatalog({ providers: [{ id: 'x', name: 'X', models: [] }] })).toBeNull();
   });
 });
 
@@ -96,23 +93,24 @@ describe('buildModelPickerItems', () => {
   });
 });
 
-describe('applyModelAliases', () => {
+describe('replaceUnlistedModels', () => {
   const agent = (id: string, model?: string): EditorNode => ({ id, type: 'agent', x: 0, y: 0, data: { model } });
 
-  it('replaces retired model ids on agent nodes only', () => {
+  it('moves agent nodes whose model is no longer listed to the default model', () => {
     const nodes: EditorNode[] = [
-      agent('a', 'gpt-old'),
+      agent('a', 'gpt-retired'),
       agent('b', 'claude-a'),
       agent('c'),
       { id: 'd', type: 'start', x: 0, y: 0, data: {} }
     ];
-    expect(applyModelAliases(nodes, { 'gpt-old': 'gpt-a' }, ['gpt-a', 'claude-a'])).toBe(true);
+    expect(replaceUnlistedModels(nodes, ['gpt-a', 'claude-a'], 'gpt-a')).toBe(true);
     expect(nodes.map((node) => node.data?.model)).toEqual(['gpt-a', 'claude-a', undefined, undefined]);
   });
 
-  it('leaves a node alone when the replacement is not offered', () => {
-    const nodes = [agent('a', 'gpt-old')];
-    expect(applyModelAliases(nodes, { 'gpt-old': 'gpt-a' }, ['claude-a'])).toBe(false);
-    expect(nodes[0].data?.model).toBe('gpt-old');
+  it('keeps a listed model even when its provider has no key, and does nothing without a default', () => {
+    const nodes = [agent('a', 'claude-a'), agent('b', 'gpt-retired')];
+    expect(replaceUnlistedModels(nodes.slice(0, 1), ['gpt-a', 'claude-a'], 'gpt-a')).toBe(false);
+    expect(replaceUnlistedModels(nodes, [], '')).toBe(false);
+    expect(nodes.map((node) => node.data?.model)).toEqual(['claude-a', 'gpt-retired']);
   });
 });

@@ -4,7 +4,7 @@ import type { WorkflowEngine } from '@agentflow/workflow-engine';
 export interface RunMeta {
   startedAt: string;
   workflowFingerprint: string;
-  /** Model id each agent node runs with, after aliases and the default model. */
+  /** Model id each agent node runs with: its own if listed, otherwise the default model. */
   models: Record<string, string>;
 }
 

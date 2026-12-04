@@ -6,7 +6,6 @@ import { ProviderRouterLLM, toToolName } from './router.js';
 
 const config = parseAppConfig({
   defaultModel: 'gpt-a',
-  modelAliases: { 'gpt-old': 'gpt-a' },
   providers: [
     {
       id: 'openai',
@@ -59,7 +58,7 @@ describe('ProviderRouterLLM', () => {
 
     expect(await router.respond(invocation('gpt-a'))).toBe('openai answer');
     expect(await router.respond(invocation('claude-a'))).toBe('anthropic answer');
-    expect(await router.respond(invocation('gpt-old'))).toBe('openai answer');
+    expect(await router.respond(invocation('gpt-retired'))).toBe('openai answer');
 
     expect(requests.map((entry) => [entry.providerId, entry.request.model])).toEqual([
       ['openai', 'gpt-a'],
@@ -86,9 +85,8 @@ describe('ProviderRouterLLM', () => {
     expect(requests[0].request.signal).toBe(controller.signal);
   });
 
-  it('fails with a clear message for an unknown model or a missing key', async () => {
+  it('fails with a clear message for a missing key', async () => {
     const { router } = setup({ OPENAI_API_KEY: 'k' });
-    await expect(router.respond(invocation('gpt-99'))).rejects.toThrow(/"gpt-99" is not listed/);
     await expect(router.respond(invocation('claude-a'))).rejects.toThrow(/ANTHROPIC_API_KEY is required/);
   });
 
@@ -192,17 +190,18 @@ describe('ProviderRouterLLM', () => {
     });
 
     it('accepts graphs whose models all have keys, and graphs without agents', () => {
-      expect(setup(allKeys).router.preflight(graph('gpt-a', 'claude-a', undefined, 'gpt-old'))).toBeNull();
+      expect(setup(allKeys).router.preflight(graph('gpt-a', 'claude-a', undefined, 'gpt-retired'))).toBeNull();
       expect(setup({}).router.preflight(graph())).toBeNull();
     });
 
-    it('returns 503 for a missing key and 400 for an unknown model', () => {
+    it('returns 503 for a missing key, including the default model an unlisted one runs on', () => {
       const { router } = setup({ OPENAI_API_KEY: 'k' });
       expect(router.preflight(graph('gpt-a', 'claude-a'))).toEqual({
         status: 503,
         error: 'ANTHROPIC_API_KEY is required to run Agent nodes that use Anthropic models.'
       });
-      expect(router.preflight(graph('gpt-99'))).toMatchObject({ status: 400 });
+      expect(router.preflight(graph('gpt-retired'))).toBeNull();
+      expect(setup({ ANTHROPIC_API_KEY: 'k' }).router.preflight(graph('gpt-retired'))).toMatchObject({ status: 503 });
     });
   });
 });

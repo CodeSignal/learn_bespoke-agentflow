@@ -9,15 +9,21 @@ Fix:
 1. Export the named variable (for example `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`) in the shell.
 2. Restart `npm run dev`.
 
-## `Model "..." is not listed by any enabled provider`
+## An agent ran on a different model than the one it was set to
 
-Cause: an Agent node uses a model id that is not in `.config/config.json`, usually from an older saved workflow.
+Cause: its model is no longer listed in `.config/config.json`, so it ran on the default model. The editor also switches such nodes to the default model when it loads the workflow.
 
-Fix: pick a current model on the node, or add the old id to `modelAliases` in `.config/config.json`.
+Fix: add the model back to `.config/config.json` if it should still be offered.
+
+## Run disabled with "Models are not configured: ..."
+
+Cause: `.config/config.json` is missing or invalid; the message says what is wrong (for example a field that is not part of the schema). There is no built-in model list to fall back on.
+
+Fix: correct the file (see [Configuration](./configuration.md)) and reload the page.
 
 ## A provider's models are missing from the editor
 
-Cause: the provider is disabled or its API key is not set. Models of providers without a key are hidden while at least one other provider has a key.
+Cause: the provider is not in `.config/config.json`, or its API key is not set. Models of providers without a key are hidden while at least one other provider has a key.
 
 Fix: set the key named by the provider's `apiKeyEnv` and reload the page.
 

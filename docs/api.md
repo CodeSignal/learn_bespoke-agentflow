@@ -49,8 +49,7 @@ Responses:
 
 - `200`: `WorkflowRunResult` (+ `workflow`)
 - `400`: invalid graph payload; `details` lists each problem (shape, duplicate ids, unknown connection endpoints, size limits)
-- `400`: an Agent node names a model that no enabled provider lists
-- `503`: an Agent node uses a provider whose API key is not set
+- `503`: an Agent node uses a provider whose API key is not set (a node whose model is not listed runs on the default model), or `.config/config.json` is missing or invalid
 - `500`: execution failure
 
 ## `POST /api/run-stream`
@@ -189,13 +188,12 @@ Responses:
 
 ## `GET /api/config`
 
-Returns the browser-safe view of `.config/config.json`: `defaultModel`, `modelAliases`, and for each provider its `id`, `name`, `enabled`, `available` (whether its API key is set) and `models` (`id`, `name`, `reasoningEfforts`, `defaultReasoningEffort`). Key variable names and base URLs are not included.
+Returns the browser-safe view of `.config/config.json`: `defaultModel`, and for each provider its `id`, `name`, `available` (whether its API key is set) and `models` (`id`, `name`, `reasoningEfforts`, `defaultReasoningEffort`). Key variable names and base URLs are not included.
 
 Responses:
 
 - `200`: app config JSON
-- `404`: config missing or invalid (the reason is logged by the server)
-- `500`: read/parse failure
+- `500`: the file is missing or invalid; `details` says why, and the editor shows it on the disabled Run button
 
 ## Persistence and Lifecycle Notes
 
