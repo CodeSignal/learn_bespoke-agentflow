@@ -37,6 +37,7 @@ Server routes:
 - `npm run build`: Build server and web app.
 - `npm run build:packages`: Build shared packages.
 - `npm run report`: Print the workflow and run report (build the server first).
+- `npm run release:local`: Build, pack `release.tar.gz` and boot it like a session (`docs/releases.md`).
 - `npm run lint`: Run ESLint.
 - `npm run typecheck`: Typecheck every workspace.
 - `npm test`: Build shared packages, then run Vitest in the engine, server and web workspaces.
@@ -52,6 +53,8 @@ Server routes:
 ## Testing Guidelines
 
 - CI checks in `.github/workflows/pr.yml`: `lint`, `build:packages`, `typecheck`, `test`, `build`.
+- `.github/workflows/release.yml` publishes every merge to `main` as pre-release `vN` and moves the `prerelease` channel; promote a tested build to `latest` by hand.
+- `.codesignal/` mirrors the session scripts of the CodeSignal base task; it is not run from the repository.
 - Every workspace with logic uses Vitest (`npm --workspace <path> run test`). The engine and server suites use a stub LLM; the server's SDK suite runs the real Agents SDK against a scripted model, so no API key is needed.
 - Server and package sources are ES modules compiled with `NodeNext`: relative imports need a `.js` extension.
 - Prefer targeted `*.test.ts` files near changed behavior.

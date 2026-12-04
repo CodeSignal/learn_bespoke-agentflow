@@ -1,0 +1,94 @@
+# Publishes a pre-release for every merge to main.
+#
+# Each run builds release.tar.gz (npm run pack: bundled server and report, built
+# editor, no node_modules), boots it like a session (npm run verify:release),
+# publishes it as pre-release v<run number>, and moves the floating `prerelease`
+# release to it.
+#
+#   Staging:    https://github.com/CodeSignal/learn_bespoke-agentflow/releases/download/prerelease/release.tar.gz
+#   Production: https://github.com/CodeSignal/learn_bespoke-agentflow/releases/latest/download/release.tar.gz
+#
+# Production only changes when a tested pre-release is promoted:
+#   gh release edit vN --prerelease=false --latest
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Never cancel: two merges in a row must both publish, in order.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+
+      - name: Build and pack
+        run: |
+          npm run build
+          npm run pack
+
+      - name: Verify the release like a session
+        run: npm run verify:release
+
+      - name: Publish pre-release v${{ github.run_number }}
+        uses: ncipollo/release-action@v1
+        with:
+          tag: v${{ github.run_number }}
+          commit: ${{ github.sha }}
+          name: v${{ github.run_number }}
+          body: Build of ${{ github.sha }}. Promote it with `gh release edit v${{ github.run_number }} --prerelease=false --latest` after a staging test.
+          artifacts: release.tar.gz
+          artifactErrorsFailBuild: true
+          prerelease: true
+          makeLatest: false
+
+      - name: Move the prerelease channel to this build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          # Skip if a newer build was published while this run waited in the queue.
+          newest="$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq '[.[] | select(.draft == false and (.tag_name | test("^v[0-9]+$")))] | map(.tag_name | ltrimstr("v") | tonumber) | max')"
+          if [ "${newest}" != "${{ github.run_number }}" ]; then
+            echo "v${newest} is newer than ${TAG}; leaving the prerelease channel alone."
+            exit 0
+          fi
+          git tag -f prerelease "${GITHUB_SHA}"
+          git push --no-verify -f origin refs/tags/prerelease
+          notes="Floating channel for staging sessions. Currently ${TAG} (${GITHUB_SHA})."
+          if gh release view prerelease >/dev/null 2>&1; then
+            gh release edit prerelease --prerelease --title "Latest pre-release" --notes "${notes}"
+            gh release upload prerelease release.tar.gz --clobber
+          else
+            gh release create prerelease release.tar.gz --prerelease --latest=false \
+              --title "Latest pre-release" --notes "${notes}"
+          fi

@@ -24,6 +24,11 @@ yarn-error.log*
 
 # Scripts
 setup.sh
+!.codesignal/setup.sh
+
+# Release packing (npm run pack)
+release/
+release.tar.gz
 
 # Local config
 .config/default-workflow.json

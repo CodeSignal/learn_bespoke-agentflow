@@ -47,6 +47,7 @@ npm run dev
 | `npm run build` | Build server and web app. |
 | `npm run build:packages` | Build `packages/types`, `packages/workflow-graph` and `packages/workflow-engine`. |
 | `npm run report` | Print the workflow and run report (after `npm run build:server`; see [Report](./docs/report.md)). |
+| `npm run release:local` | Build, pack `release.tar.gz` and boot it like a session (see [Releases and Sessions](./docs/releases.md)). |
 | `npm run typecheck` | Typecheck every workspace. |
 | `npm run lint` | ESLint across repo TypeScript files. |
 | `npm test` | Build shared packages, then run the Vitest suites of the engine, server and web app. |
@@ -70,6 +71,7 @@ npm run dev
 - [Workflow Semantics](./docs/workflow-semantics.md)
 - [Run Persistence and Recovery](./docs/run-persistence.md)
 - [Report](./docs/report.md)
+- [Releases and Sessions](./docs/releases.md)
 - [Configuration](./docs/configuration.md)
 - [Troubleshooting](./docs/troubleshooting.md)
 - [Web Run Readiness Rules](./apps/web/docs/run-readiness.md)
