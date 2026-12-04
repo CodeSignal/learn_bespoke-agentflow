@@ -46,6 +46,6 @@ The scripts the session runs belong to the base task; copies are kept in [`.code
 
 A task overrides the base task's models or starting workflow by shipping its own file at the same path. `setup.sh` copies them into `agentflow/.config/` on every start, so a changed file applies from the next session.
 
-The learner's canvas and runs are written to `agentflow/data/`, which the session saves, so they survive a return visit. Run records count toward the session's save budget; retention keeps the newest 20.
+The learner's canvas and runs are written to `agentflow/data/`, which the session saves, so they survive a return visit. Run files stay within the session's save budget (1 MB in all, 100 KB per file): a run too big for one file is saved shortened, with the full record in `agentflow/data/runs/full/`, and retention keeps the newest 20 runs within 800,000 bytes ([Run Persistence](./run-persistence.md#size-limits)). The base task's `ignoredPaths` must leave out `agentflow/data/runs/full` along with the release files and `agentflow/.config`, but never the rest of `agentflow/data`.
 
 Every model in `config.json` must also be allowed by the LLM proxy the session uses, and the proxy must provide a key for each provider in the file (`OPENAI_API_KEY` and `OPENAI_BASE_URL` for OpenAI, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` for Anthropic). The SDKs read the base URLs from the environment when the provider sets no `baseUrl`.

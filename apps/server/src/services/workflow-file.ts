@@ -7,11 +7,15 @@ import { workflowFingerprint } from './fingerprint.js';
 export const SAVED_WORKFLOW_FILE = 'workflow.json';
 
 /** Writes through a temporary file, so a crash never leaves a truncated file. */
-export async function writeJsonAtomic(filePath: string, value: unknown): Promise<void> {
+export async function writeTextAtomic(filePath: string, text: string): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${process.pid}.tmp`;
-  await fs.writeFile(tempPath, JSON.stringify(value, null, 2), 'utf-8');
+  await fs.writeFile(tempPath, text, 'utf-8');
   await fs.rename(tempPath, filePath);
+}
+
+export async function writeJsonAtomic(filePath: string, value: unknown): Promise<void> {
+  await writeTextAtomic(filePath, JSON.stringify(value, null, 2));
 }
 
 /** The workflow the editor last saved, or null when nothing has been saved yet. */

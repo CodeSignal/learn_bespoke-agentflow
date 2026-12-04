@@ -817,6 +817,11 @@ function runOutcome(view: RunView): string[] {
 function describeRunInFull(view: RunView, current: AnalysedWorkflow | null, info: ReportModelInfo): string[] {
   const lines = [`### Run ${view.number} (started ${formatTime(view.run.startedAtMs)})`, ''];
   lines.push(`- Status: ${view.record.status}, ${runDuration(view)}`);
+  if (view.record.shortenedTexts) {
+    lines.push(
+      `- Saved shortened: ${view.record.shortenedTexts} long ${view.record.shortenedTexts === 1 ? 'text was' : 'texts were'} cut to keep the run within the workspace save limit; each cut is marked.`
+    );
+  }
   if (view.isCurrent === true) lines.push('- Workflow: the current workflow');
   if (view.isCurrent === false && current) {
     const changes = describeChanges(view.workflow, current);

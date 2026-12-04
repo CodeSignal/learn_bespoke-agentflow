@@ -197,7 +197,7 @@ Responses:
 
 ## Persistence and Lifecycle Notes
 
-- All run and resume endpoints persist run records via `saveRunRecord`, then keep the newest 20 runs (paused runs are never deleted).
+- All run and resume endpoints persist run records via `saveRunRecord`, then keep the newest 20 runs within 800,000 bytes (paused runs are never deleted); a run too big for the session's save budget is saved shortened, with its full record in `data/runs/full/`.
 - Non-paused runs are removed from in-memory active map after completion, failure or cancellation.
 - Paused runs remain active and resumable until completed, failed or cancelled.
 - A run that executes more than `WORKFLOW_MAX_STEPS` nodes in one run or resume call fails with an `error` log entry.
