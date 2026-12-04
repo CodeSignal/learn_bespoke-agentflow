@@ -70,7 +70,7 @@ The workflow engine supports:
 
 Subagents are function tools owned by the router. When a parent model calls one, the router runs the subagent as its own agent run on whatever provider its model belongs to, and logs the `subagent_call_*` events. Web Search maps to each provider's hosted search tool.
 
-Before a run starts, the server checks that every Agent node names a configured model whose provider has an API key.
+An Agent node whose model the file does not list runs on the default model. Before a run starts, the server checks that the provider of every model the run will use has an API key. There is no model list in code: without a valid file, agents cannot run.
 
 ## Subagent Model
 

@@ -12,10 +12,9 @@ export interface ReportModel {
   defaultReasoningEffort?: string;
 }
 
-/** What the report needs from `.config/config.json`: models, aliases and the default model. */
+/** What the report needs from `.config/config.json`: the models and the default model. */
 export interface ReportModelInfo {
   models: Record<string, ReportModel>;
-  aliases: Record<string, string>;
   defaultModel?: string;
 }
 
@@ -55,21 +54,15 @@ function strings(value: unknown): string[] {
 
 /**
  * Reads the models loosely: a config the server would reject still names its
- * models. The default model follows the server: the configured one, else the
- * first model of an enabled provider.
+ * models. The default model is the configured one, else the first listed.
  */
 function readModelInfo(raw: unknown): ReportModelInfo {
-  const info: ReportModelInfo = { models: {}, aliases: {} };
+  const info: ReportModelInfo = { models: {} };
   if (!raw || typeof raw !== 'object') return info;
-  const config = raw as { defaultModel?: unknown; modelAliases?: unknown; providers?: unknown };
-  if (config.modelAliases && typeof config.modelAliases === 'object') {
-    for (const [alias, target] of Object.entries(config.modelAliases as Record<string, unknown>)) {
-      if (typeof target === 'string') info.aliases[alias] = target;
-    }
-  }
-  let firstEnabledModel: string | undefined;
+  const config = raw as { defaultModel?: unknown; providers?: unknown };
+  let firstModel: string | undefined;
   for (const provider of Array.isArray(config.providers) ? config.providers : []) {
-    const { models, enabled } = provider as { models?: unknown; enabled?: unknown };
+    const { models } = provider as { models?: unknown };
     for (const model of Array.isArray(models) ? models : []) {
       const { id, name, reasoningEfforts, defaultReasoningEffort } = model as Record<string, unknown>;
       if (typeof id !== 'string' || !id) continue;
@@ -78,11 +71,11 @@ function readModelInfo(raw: unknown): ReportModelInfo {
         reasoningEfforts: strings(reasoningEfforts),
         defaultReasoningEffort: typeof defaultReasoningEffort === 'string' ? defaultReasoningEffort : undefined
       };
-      if (enabled !== false && !firstEnabledModel) firstEnabledModel = id;
+      firstModel ??= id;
     }
   }
   info.defaultModel =
-    typeof config.defaultModel === 'string' && config.defaultModel ? config.defaultModel : firstEnabledModel;
+    typeof config.defaultModel === 'string' && config.defaultModel ? config.defaultModel : firstModel;
   return info;
 }
 
@@ -118,7 +111,7 @@ export async function loadReportInput(projectRoot: string): Promise<ReportInput>
     problems.push(`.config/default-workflow.json could not be read (${describeError(error)}).`);
   }
 
-  let models: ReportModelInfo = { models: {}, aliases: {} };
+  let models: ReportModelInfo = { models: {} };
   try {
     models = readModelInfo(await readJson(path.join(projectRoot, '.config', 'config.json')));
   } catch (error) {

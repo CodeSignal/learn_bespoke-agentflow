@@ -13,7 +13,6 @@ import { loadReportInput, type ReportInput, type ReportModelInfo } from './load.
 
 const MODELS: ReportModelInfo = {
   defaultModel: 'gpt-6-luna',
-  aliases: { 'gpt-old': 'gpt-6-luna' },
   models: {
     'gpt-6-luna': { name: 'GPT-6 Luna', reasoningEfforts: ['low', 'medium', 'high'], defaultReasoningEffort: 'low' },
     'claude-haiku-5-5': { name: 'Claude Haiku 5.5', reasoningEfforts: [] }
@@ -61,7 +60,7 @@ function researchWorkflow(): WorkflowGraph {
         y: 0,
         data: { agentName: 'Writer', systemPrompt: '', userPrompt: '', tools: {} }
       },
-      { id: 'stray', type: 'agent', x: 0, y: 400, data: { agentName: 'Draft Bot', tools: {} } }
+      { id: 'stray', type: 'agent', x: 0, y: 400, data: { agentName: 'Draft Bot', model: 'gpt-6.2-sol', tools: {} } }
     ],
     connections: [
       { source: 'start', target: 'researcher', sourceHandle: 'output', targetHandle: 'input' },
@@ -222,6 +221,9 @@ describe('buildReport', () => {
 
     expect(report).toContain('## Unconnected nodes');
     expect(report.indexOf('### Draft Bot')).toBeGreaterThan(report.indexOf('## Unconnected nodes'));
+    expect(section(report, '### Draft Bot (Agent)')).toContain(
+      '- Model: GPT-6 Luna (gpt-6-luna), the default model, because the node is set to "gpt-6.2-sol", which the app no longer offers'
+    );
   });
 
   it('reports why the editor would not run the workflow', () => {
@@ -346,10 +348,9 @@ describe('loadReportInput', () => {
     await fs.writeFile(
       path.join(root, '.config', 'config.json'),
       JSON.stringify({
-        modelAliases: { 'gpt-old': 'gpt-6-luna' },
         providers: [
-          { id: 'off', enabled: false, models: [{ id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' }] },
-          { id: 'openai', models: [{ id: 'gpt-6-luna', name: 'GPT-6 Luna', reasoningEfforts: ['low'] }] }
+          { id: 'openai', models: [{ id: 'gpt-6-luna', name: 'GPT-6 Luna', reasoningEfforts: ['low'] }] },
+          { id: 'anthropic', models: [{ id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' }] }
         ]
       })
     );
@@ -377,6 +378,6 @@ describe('loadReportInput', () => {
   it('returns empty input for a root with no data or config', async () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), 'agentflow-report-'));
     const loaded = await loadReportInput(root);
-    expect(loaded).toEqual({ saved: null, startingWorkflow: null, runs: [], models: { models: {}, aliases: {} }, problems: [] });
+    expect(loaded).toEqual({ saved: null, startingWorkflow: null, runs: [], models: { models: {} }, problems: [] });
   });
 });

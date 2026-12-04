@@ -1,7 +1,6 @@
 import {
     DEFAULT_APPROVAL_PROMPT,
     DEFAULT_CONDITION,
-    DEFAULT_MODEL,
     DEFAULT_REASONING_EFFORT,
     KEYBOARD_NODE_NUDGE_PX,
     PREVIOUS_OUTPUT_TEMPLATE,
@@ -18,7 +17,7 @@ import type { EditorNode, WorkflowNodeData } from '../types';
 import type { NodeForms } from './node-forms';
 import { createPortElement, renderPorts } from './ports';
 
-export function getDefaultNodeData(type: string, defaultModel: string = DEFAULT_MODEL): WorkflowNodeData {
+export function getDefaultNodeData(type: string, defaultModel: string): WorkflowNodeData {
     switch (type) {
         case 'agent':
             return {
@@ -75,8 +74,8 @@ export function getNodePreviewHTML(node: EditorNode, modelLabels: Record<string,
     let text: string;
     if (node.type === 'agent') {
         const name = (data.agentName || 'Agent').trim();
-        const modelId = data.model || DEFAULT_MODEL;
-        const model = modelLabels[modelId] ?? modelId;
+        const modelId = data.model;
+        const model = modelId ? (modelLabels[modelId] ?? modelId) : 'Default model';
         text = `${escapeHtml(name)} • ${escapeHtml(model)}`;
     } else if (node.type === 'condition') {
         const conditions = getConditions(node);

@@ -4,35 +4,35 @@ import type { EditorNode } from './types';
 export interface ModelCatalog {
     /** Model ids offered in the picker. */
     options: string[];
+    /** Every model id the configuration lists, including ones hidden for a missing key. */
+    listed: string[];
     efforts: Record<string, string[]>;
     labels: Record<string, string>;
     /** Provider display name by model id. */
     providers: Record<string, string>;
     defaultEfforts: Record<string, string>;
     defaultModel: string;
-    aliases: Record<string, string>;
 }
 
 /**
  * Turns the server's provider configuration into what the model picker needs.
- * Returns null when the configuration lists no models, so callers keep their
- * built-in fallback.
+ * Returns null when the configuration lists no models.
  */
 export function buildModelCatalog(config: AppConfig): ModelCatalog | null {
-    const enabledProviders = (config.providers ?? []).filter((provider) => provider.enabled);
+    const allProviders = config.providers ?? [];
     // Offer only models that can run. If no provider has a key yet, list them
     // all so workflows can still be designed; Run reports the missing key.
-    const usableProviders = enabledProviders.filter((provider) => provider.available !== false);
-    const providers = usableProviders.length > 0 ? usableProviders : enabledProviders;
+    const usableProviders = allProviders.filter((provider) => provider.available !== false);
+    const providers = usableProviders.length > 0 ? usableProviders : allProviders;
 
     const catalog: ModelCatalog = {
         options: [],
+        listed: allProviders.flatMap((provider) => provider.models.map((model) => model.id)),
         efforts: {},
         labels: {},
         providers: {},
         defaultEfforts: {},
-        defaultModel: '',
-        aliases: config.modelAliases ?? {}
+        defaultModel: ''
     };
     for (const provider of providers) {
         for (const model of provider.models) {
@@ -98,23 +98,18 @@ export function buildModelPickerItems(
 }
 
 /**
- * Moves agent nodes saved with a retired model id to its configured
- * replacement, so older workflows keep running. Returns true if any node changed.
+ * Moves agent nodes whose model the configuration no longer lists to the
+ * default model, which is also what the server would run them with.
+ * Returns true if any node changed.
  */
-export function applyModelAliases(
-    nodes: EditorNode[],
-    aliases: Record<string, string>,
-    options: string[]
-): boolean {
+export function replaceUnlistedModels(nodes: EditorNode[], listed: string[], defaultModel: string): boolean {
+    if (!defaultModel) return false;
     let changed = false;
     for (const node of nodes) {
         const model = node.data?.model;
-        if (node.type !== 'agent' || !node.data || !model) continue;
-        const replacement = aliases[model];
-        if (replacement && options.includes(replacement)) {
-            node.data.model = replacement;
-            changed = true;
-        }
+        if (node.type !== 'agent' || !node.data || !model || listed.includes(model)) continue;
+        node.data.model = defaultModel;
+        changed = true;
     }
     return changed;
 }

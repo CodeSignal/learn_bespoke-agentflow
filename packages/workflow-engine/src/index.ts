@@ -27,7 +27,8 @@ export interface AgentSubagentInvocation {
   nodeId: string;
   agentName: string;
   systemPrompt: string;
-  model: string;
+  /** Absent when the node names no model; the LLM then uses its default. */
+  model?: string;
   reasoningEffort?: string;
   tools?: AgentToolsConfig;
   subagents?: AgentSubagentInvocation[];
@@ -36,7 +37,8 @@ export interface AgentSubagentInvocation {
 export interface AgentInvocation {
   systemPrompt: string;
   userContent: string;
-  model: string;
+  /** Absent when the node names no model; the LLM then uses its default. */
+  model?: string;
   reasoningEffort?: string;
   tools?: AgentToolsConfig;
   subagents?: AgentSubagentInvocation[];
@@ -104,7 +106,10 @@ export interface WorkflowEngineInitOptions {
    * matches. Defaults to {@link DEFAULT_MAX_STEPS}.
    */
   maxSteps?: number;
-  /** Model for agent nodes that do not name one. Defaults to {@link DEFAULT_MODEL}. */
+  /**
+   * Model for agent nodes that do not name one. Without it, such nodes are
+   * sent with no model and the LLM picks its own default.
+   */
   defaultModel?: string;
   /**
    * Restore a previously paused engine to its exact saved state.
@@ -121,7 +126,6 @@ export interface WorkflowEngineInitOptions {
 }
 
 export const DEFAULT_MAX_STEPS = 100;
-export const DEFAULT_MODEL = 'gpt-6-luna';
 const DEFAULT_SYSTEM_PROMPT = 'You are a helpful assistant.';
 const DEFAULT_REASONING = 'low';
 const PREVIOUS_OUTPUT_PLACEHOLDER = /\{\{PREVIOUS_OUTPUT\}\}/g;
@@ -187,7 +191,7 @@ export class WorkflowEngine {
 
   private readonly maxSteps: number;
 
-  private readonly defaultModel: string;
+  private readonly defaultModel: string | undefined;
 
   private stepCount = 0;
 
@@ -196,7 +200,7 @@ export class WorkflowEngine {
   constructor(graph: WorkflowGraph, options: WorkflowEngineInitOptions = {}) {
     this.graph = this.normalizeGraph(graph);
     this.runId = options.runId ?? globalThis.crypto.randomUUID();
-    this.defaultModel = options.defaultModel?.trim() || DEFAULT_MODEL;
+    this.defaultModel = options.defaultModel?.trim() || undefined;
     this.maxSteps =
       typeof options.maxSteps === 'number' && Number.isFinite(options.maxSteps) && options.maxSteps > 0
         ? Math.floor(options.maxSteps)

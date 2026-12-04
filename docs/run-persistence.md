@@ -56,7 +56,7 @@ Fields:
 - `finishedAt`: when it completed, failed or was cancelled; `null` while running or paused (since 2).
 - `workflowFingerprint`: fingerprint of `workflow`, to compare a run with the saved workflow (since 2).
 - `workflow`: graph that actually ran.
-- `models`: model id each agent node ran with, after aliases and the default model (since 2).
+- `models`: model id each agent node ran with: its own if `.config/config.json` lists it, otherwise the default model (since 2).
 - `logs`: ordered runtime log entries (see [Workflow Semantics](./workflow-semantics.md)).
 - `status`: current/terminal status.
 - `state`: engine internal state snapshot. `state.previous_output` holds the final output of a completed run.

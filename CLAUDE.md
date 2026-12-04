@@ -101,7 +101,7 @@ git submodule update --init --recursive
 - `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`: key for each provider whose models are used.
 - `PORT`: server port (default `3000`).
 - `PROJECT_ROOT`: optional root override.
-- `.config/config.json`: providers, models, default model and aliases; routes each Agent node to a provider (`apps/server/src/llm`). Schema in `docs/configuration.md`.
+- `.config/config.json`: the only model list (providers, models in order of strength, default model); routes each Agent node to a provider (`apps/server/src/llm`). Schema in `docs/configuration.md`.
 - `.config/default-workflow.json`: optional startup workflow (gitignored).
 
 ## References

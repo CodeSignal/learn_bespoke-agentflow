@@ -17,7 +17,6 @@ import {
   getRunDisableReason,
   upgradeLegacyGraph
 } from '@agentflow/workflow-graph';
-import { DEFAULT_MODEL } from '@agentflow/workflow-engine';
 import { stableStringify, workflowFingerprint } from '../services/fingerprint.js';
 import type { ReportInput, ReportModelInfo, ReportRun } from './load.js';
 
@@ -236,20 +235,25 @@ interface ModelChoice {
   text: string;
 }
 
-/** The model an agent node runs with, the way the server resolves it. */
+/**
+ * The model an agent node runs with, the way the server resolves it: its own
+ * if the configuration lists it, otherwise the default model.
+ */
 function modelFor(node: TypedWorkflowNode, info: ReportModelInfo): ModelChoice {
   const requested = typeof node.data?.model === 'string' ? node.data.model.trim() : '';
-  const fallback = info.defaultModel ?? DEFAULT_MODEL;
-  const chosen = requested || fallback;
-  const id = info.aliases[chosen] ?? chosen;
-  const known = info.models[id];
-  const name = known ? `${known.name} (${id})` : id;
-  const aliasNote = id !== chosen ? `, set as ${quote(chosen)}, an older id` : '';
-  if (!requested) return { id, text: `${name}, the default model${aliasNote}` };
-  if (Object.keys(info.models).length > 0 && !known) {
-    return { id, text: `${name}${aliasNote}, which the app configuration does not list, so the agent cannot run` };
-  }
-  return { id, text: `${name}${aliasNote}` };
+  const configured = Object.keys(info.models).length > 0;
+  const describe = (id: string) => {
+    const known = info.models[id];
+    return known ? `${known.name} (${id})` : id;
+  };
+  if (requested && (!configured || info.models[requested])) return { id: requested, text: describe(requested) };
+  const fallback = info.defaultModel;
+  if (!fallback) return { id: undefined, text: 'the default model (unknown, because .config/config.json could not be read)' };
+  if (!requested) return { id: fallback, text: `${describe(fallback)}, the default model` };
+  return {
+    id: fallback,
+    text: `${describe(fallback)}, the default model, because the node is set to ${quote(requested)}, which the app no longer offers`
+  };
 }
 
 function modelName(id: string, info: ReportModelInfo): string {

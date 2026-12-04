@@ -41,6 +41,14 @@ let fetchRoute: FetchRoute;
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 
+/** What `GET /api/config` returns for a project whose config.json lists one model. */
+const MODEL_CONFIG = {
+  defaultModel: 'gpt-5',
+  providers: [
+    { id: 'openai', name: 'OpenAI', available: true, models: [{ id: 'gpt-5', name: 'GPT-5', reasoningEfforts: ['low'] }] }
+  ]
+};
+
 const agentData = (overrides: EditorNode['data'] = {}): EditorNode['data'] => ({
   agentName: 'Agent',
   systemPrompt: 'You are a helpful assistant.',
@@ -89,7 +97,7 @@ beforeEach(() => {
   destroyedDropdowns.length = 0;
   document.body.innerHTML = bodyHtml;
   fetchRoute = (url) => {
-    if (url === '/api/config') return json({});
+    if (url === '/api/config') return json(MODEL_CONFIG);
     if (url === '/api/default-workflow') return json({ error: 'No default workflow found' }, 404);
     if (url === '/api/workflow') return json({ error: 'No saved workflow' }, 404);
     return json({ error: `unexpected request to ${url}` }, 500);
@@ -116,11 +124,39 @@ describe('WorkflowEditor start-up', () => {
     expect((document.getElementById('btn-cancel-run') as HTMLElement).style.display).toBe('none');
   });
 
+  it('keeps Run disabled and says why when the model configuration cannot be loaded', async () => {
+    fetchRoute = (url) => {
+      if (url === '/api/config') {
+        return json({ error: 'Failed to read config', details: 'Configuration file not found: .config/config.json' }, 500);
+      }
+      if (url === '/api/workflow') return json({ formatVersion: 1, savedAt: 'x', fingerprint: 'y', workflow: savedGraph() });
+      return json({}, 404);
+    };
+    await createEditor();
+    const runButton = document.getElementById('btn-run') as HTMLButtonElement;
+    expect(runButton.disabled).toBe(true);
+    expect(runButton.getAttribute('data-disabled-hint')).toBe(
+      'Models are not configured: Configuration file not found: .config/config.json'
+    );
+  });
+
+  it('moves agents whose model the configuration no longer lists to the default model', async () => {
+    const graph = savedGraph();
+    graph.nodes[1].data = agentData({ model: 'gpt-retired' });
+    fetchRoute = (url) => {
+      if (url === '/api/config') return json(MODEL_CONFIG);
+      if (url === '/api/workflow') return json({ formatVersion: 1, savedAt: 'x', fingerprint: 'y', workflow: graph });
+      return json({}, 404);
+    };
+    const editor = await createEditor();
+    expect(editor.store.nodes[1].data?.model).toBe('gpt-5');
+  });
+
   it('prefers the workflow the server saved over the one in browser storage', async () => {
     const serverGraph = savedGraph();
     serverGraph.nodes[1].data = agentData({ agentName: 'From server' });
     fetchRoute = (url) => {
-      if (url === '/api/config') return json({});
+      if (url === '/api/config') return json(MODEL_CONFIG);
       if (url === '/api/workflow') return json({ formatVersion: 1, savedAt: 'x', fingerprint: 'y', workflow: serverGraph });
       return json({}, 404);
     };
@@ -134,7 +170,7 @@ describe('WorkflowEditor start-up', () => {
   it('saves the canvas to the server, once per change', async () => {
     const saves: unknown[] = [];
     fetchRoute = (url, init) => {
-      if (url === '/api/config') return json({});
+      if (url === '/api/config') return json(MODEL_CONFIG);
       if (url === '/api/workflow' && init?.method === 'PUT') {
         saves.push(JSON.parse(String(init.body)));
         return json({ savedAt: 'x', fingerprint: 'y' });
@@ -563,6 +599,7 @@ describe('WorkflowEditor run controls', () => {
       requests.push(url);
       if (url === '/api/run-stream') return sse([{ type: 'start', runId: 'run-1' }, { type: 'done', result: pausedRun }]);
       if (url === '/api/cancel') return json({ ...pausedRun, status: 'cancelled', waitingForInput: false });
+      if (url === '/api/config') return json(MODEL_CONFIG);
       if (url === '/api/default-workflow') return json({}, 404);
       return json({});
     };
