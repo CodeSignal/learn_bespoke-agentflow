@@ -10,7 +10,7 @@ This repository is an npm workspace monorepo:
 - `packages/workflow-graph`: Graph rules shared by the editor and the server (handles, conditions, legacy upgrades, run-readiness checks).
 - `packages/workflow-engine`: Reusable workflow runtime.
 - `design-system/`: Git submodule with UI tokens/components.
-- `data/runs/`: Runtime run snapshots (gitignored); the newest 20 are kept.
+- `data/runs/`: Runtime run snapshots (gitignored); the newest 20 within 800,000 bytes are kept, and a run over 90,000 bytes is saved shortened with its full record in `data/runs/full/` (see `docs/run-persistence.md`).
 - `data/workflow.json`: The learner's canvas, saved by the editor (gitignored).
 - `apps/server/src/report`: `npm run report`, the workflow and run report for an LLM grader.
 - `.config/config.json`: Provider/model definitions (committed); schema in `docs/configuration.md`.

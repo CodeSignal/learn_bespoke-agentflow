@@ -108,6 +108,11 @@ export interface WorkflowRunRecord {
   state?: Record<string, unknown>;
   currentNodeId?: string | null;
   waitingForInput?: boolean;
+  /**
+   * Set on a saved copy whose longest texts were shortened to stay within the
+   * workspace save limit; the full record is kept in `data/runs/full/`.
+   */
+  shortenedTexts?: number;
 }
 
 export const RUN_RECORD_FORMAT_VERSION = 2;

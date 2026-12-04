@@ -303,6 +303,12 @@ describe('buildReport', () => {
     expect(run).toContain('Branch taken: Otherwise (no condition matched) → Researcher');
   });
 
+  it('says when a run was saved with shortened texts', async () => {
+    const record = { ...(await recordRun(researchWorkflow(), { Researcher: 'READY' })), shortenedTexts: 3 };
+    const run = section(buildReport(input({ runs: runsOf([record]) })), '### Run 1 (');
+    expect(run).toContain('- Saved shortened: 3 long texts were cut to keep the run within the workspace save limit');
+  });
+
   it('reads legacy runs that have no start time, models or condition type', () => {
     const workflow = researchWorkflow() as WorkflowGraph;
     workflow.nodes.find((node) => node.id === 'gate')!.type = 'if';

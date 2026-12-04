@@ -3,7 +3,7 @@
 The server keeps two kinds of files in `data/` (gitignored):
 
 - `data/workflow.json`: the workflow on the learner's canvas, saved by the editor.
-- `data/runs/`: one JSON record per run.
+- `data/runs/`: one JSON record per run, and in `data/runs/full/` the full record of each run whose saved copy had to be shortened.
 
 `npm run report` turns both into a plain-text report (see [Report](./report.md)).
 
@@ -49,6 +49,8 @@ On load, the editor uses the first of: the server's saved workflow (`GET /api/wo
 }
 ```
 
+Records are written as compact JSON.
+
 Fields:
 
 - `formatVersion`: `2`. Absent on older records, which lack the fields marked "since 2".
@@ -62,6 +64,7 @@ Fields:
 - `state`: engine internal state snapshot. `state.previous_output` holds the final output of a completed run.
 - `currentNodeId`: active node when paused/running.
 - `waitingForInput`: approval wait flag.
+- `shortenedTexts`: only on a saved copy that was shortened (see [Size Limits](#size-limits)): how many texts were cut.
 
 ## When Records Are Written
 
@@ -75,9 +78,22 @@ Records are saved after:
 
 Files are written to a temporary file and renamed, so a crash cannot leave a truncated record. Persistence is best-effort; save failures are logged server-side.
 
+## Size Limits
+
+A CodeSignal session saves the learner's workspace within a budget: 1 MB in all, and a file over 100 KB comes back empty when the learner returns. Run files stay under both (`apps/server/src/services/run-size.ts`):
+
+- A record over 90,000 bytes is saved smaller, in this order of preference:
+  1. Its longest texts are shortened to the longest length that fits: log contents, including the texts inside subagent-call and web-search events, and the `state` of a run that is not paused.
+  2. A paused run's state is shortened too, since a resumable run with shortened texts is better than a file that comes back empty.
+  3. Every text is kept at 200 characters, and only the first and last log entries that fit are kept, with one `warn` entry from `system` saying how many were left out. This is for runs that loop up to the step limit; a run of 100 steps with a web search and a subagent call in each needs it.
+
+  Each cut text ends with a note saying how many characters were cut and why, and `shortenedTexts` counts the notes in the saved copy, so a run restored from a shortened copy and saved again keeps it. The workflow is never shortened.
+- The full record is written to `data/runs/full/` under the same file name. Reads (`GET /api/run/:runId`, startup restore, the report) use the full record while it exists. Sessions leave `agentflow/data/runs/full` out of the saved workspace (`ignoredPaths`), so the full record is there for the whole session and only the shortened copy comes back after a return visit; the report then says the run was saved shortened.
+- When the record fits again on a later save (a resumed run, for example), the full copy is deleted.
+
 ## Retention
 
-After each save the server keeps the newest 20 runs (by start time) and deletes older ones. A paused run is never deleted, since the learner can still resume it. This keeps `data/` within the Learn session save budget.
+After each save the server keeps the newest 20 finished runs (by start time) whose saved files, together with every paused run's, total at most 800,000 bytes. From the first run that would pass either limit, that run and every older finished run are deleted with their full copies, so the kept runs are always the newest ones. A paused run is never deleted while it can still be resumed (saved less than `PAUSED_RUN_TTL_HOURS` ago, as for the startup restore), but its file counts toward the total. An older paused run is pruned like a finished one. The editor allows only one paused run at a time, so few are ever kept. With `data/workflow.json`, this keeps `data/` within the session's save budget.
 
 ## Active In-memory Runs
 
@@ -92,7 +108,7 @@ Server keeps a map of active `WorkflowEngine` instances.
 `GET /api/run/:runId` lookup order:
 
 1. In-memory active run (if still running/paused).
-2. Persisted file from `data/runs/`, under either name.
+2. Persisted file from `data/runs/`, under either name (its full copy in `data/runs/full/` when the saved one was shortened).
 
 If both missing, API returns `404`.
 
@@ -122,4 +138,4 @@ To abandon a paused run instead of answering it, cancel it (`POST /api/cancel`, 
 ## Data Hygiene
 
 - `data/` is gitignored. Do not commit run data or saved workflows.
-- Retention bounds `data/runs/`.
+- Retention and the size limits bound `data/runs/`.
