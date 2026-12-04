@@ -52,7 +52,7 @@ Server routes:
 
 ## Testing Guidelines
 
-- CI checks in `.github/workflows/pr.yml`: `lint`, `build:packages`, `typecheck`, `test`, `build`.
+- CI checks in `.github/workflows/pr.yml`: `lint`, `build:packages`, `typecheck`, `test`, `build`, `pack` + `verify:release`.
 - `.github/workflows/release.yml` publishes every merge to `main` as pre-release `vN` and moves the `prerelease` channel; promote a tested build to `latest` by hand.
 - `.codesignal/` mirrors the session scripts of the CodeSignal base task; it is not run from the repository.
 - Every workspace with logic uses Vitest (`npm --workspace <path> run test`). The engine and server suites use a stub LLM; the server's SDK suite runs the real Agents SDK against a scripted model, so no API key is needed.

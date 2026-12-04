@@ -56,6 +56,7 @@ jobs:
           npm run pack
 
       - name: Verify the release like a session
+        timeout-minutes: 5
         run: npm run verify:release
 
       - name: Publish pre-release v${{ github.run_number }}
