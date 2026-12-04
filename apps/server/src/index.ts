@@ -49,6 +49,7 @@ async function bootstrap() {
     dataDir: config.dataDir,
     projectRoot: config.projectRoot,
     maxSteps: config.maxSteps,
+    pausedRunTtlMs: config.pausedRunTtlMs,
     preflight: (graph) => llmService.preflight(graph),
     resolveModels: (graph) => {
       const current = readConfig(configStore);

@@ -82,13 +82,18 @@ Files are written to a temporary file and renamed, so a crash cannot leave a tru
 
 A CodeSignal session saves the learner's workspace within a budget: 1 MB in all, and a file over 100 KB comes back empty when the learner returns. Run files stay under both (`apps/server/src/services/run-size.ts`):
 
-- A record over 90,000 bytes is saved with its longest texts shortened to the longest length that fits: log contents, including the texts inside subagent-call and web-search events, and the `state` of a run that is not paused. A paused run's state is shortened too only when shortening the logs is not enough, since a resumable run with shortened texts is better than a file that comes back empty. Each cut ends with a note saying how many characters were cut and why, and `shortenedTexts` counts the notes in the saved copy, so a run restored from a shortened copy and saved again keeps it. The workflow is never shortened.
+- A record over 90,000 bytes is saved smaller, in this order of preference:
+  1. Its longest texts are shortened to the longest length that fits: log contents, including the texts inside subagent-call and web-search events, and the `state` of a run that is not paused.
+  2. A paused run's state is shortened too, since a resumable run with shortened texts is better than a file that comes back empty.
+  3. Every text is kept at 200 characters, and only the first and last log entries that fit are kept, with one `warn` entry from `system` saying how many were left out. This is for runs that loop up to the step limit; a run of 100 steps with a web search and a subagent call in each needs it.
+
+  Each cut text ends with a note saying how many characters were cut and why, and `shortenedTexts` counts the notes in the saved copy, so a run restored from a shortened copy and saved again keeps it. The workflow is never shortened.
 - The full record is written to `data/runs/full/` under the same file name. Reads (`GET /api/run/:runId`, startup restore, the report) use the full record while it exists. Sessions leave `agentflow/data/runs/full` out of the saved workspace (`ignoredPaths`), so the full record is there for the whole session and only the shortened copy comes back after a return visit; the report then says the run was saved shortened.
 - When the record fits again on a later save (a resumed run, for example), the full copy is deleted.
 
 ## Retention
 
-After each save the server keeps the newest 20 finished runs (by start time) whose saved files, together with every paused run's, total at most 800,000 bytes. From the first run that would pass either limit, that run and every older finished run are deleted with their full copies, so the kept runs are always the newest ones. A paused run is never deleted, since the learner can still resume it, but its file counts toward the total. With `data/workflow.json`, this keeps `data/` within the session's save budget.
+After each save the server keeps the newest 20 finished runs (by start time) whose saved files, together with every paused run's, total at most 800,000 bytes. From the first run that would pass either limit, that run and every older finished run are deleted with their full copies, so the kept runs are always the newest ones. A paused run is never deleted while it can still be resumed (saved less than `PAUSED_RUN_TTL_HOURS` ago, as for the startup restore), but its file counts toward the total. An older paused run is pruned like a finished one. The editor allows only one paused run at a time, so few are ever kept. With `data/workflow.json`, this keeps `data/` within the session's save budget.
 
 ## Active In-memory Runs
 

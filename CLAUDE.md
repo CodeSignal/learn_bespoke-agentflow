@@ -73,7 +73,7 @@ Each run/resume operation persists `data/runs/<start time>_<runId>.json` (format
 - `currentNodeId`
 - `waitingForInput`
 
-The newest 20 runs within 800,000 bytes are kept; paused runs are never deleted. A run over 90,000 bytes is saved with its longest texts shortened, and in full under `data/runs/full/`, which sessions do not save (`apps/server/src/services/run-size.ts`). The editor also saves the canvas to `data/workflow.json` (`PUT /api/workflow`) and loads it first. `npm run report` (`apps/server/src/report`) turns both into the text an LLM grader reads; see `docs/report.md`.
+The newest 20 runs within 800,000 bytes are kept; paused runs are kept while they can be resumed. A run over 90,000 bytes is saved with its longest texts shortened (and, as a last resort, middle log entries left out), and in full under `data/runs/full/`, which sessions do not save (`apps/server/src/services/run-size.ts`). The editor also saves the canvas to `data/workflow.json` (`PUT /api/workflow`) and loads it first. `npm run report` (`apps/server/src/report`) turns both into the text an LLM grader reads; see `docs/report.md`.
 
 ## Paused-run restoration
 

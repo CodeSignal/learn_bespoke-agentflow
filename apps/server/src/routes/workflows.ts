@@ -23,6 +23,8 @@ export interface WorkflowRouterOptions {
   projectRoot: string;
   /** Run files kept on disk. Default 20. */
   runsToKeep?: number;
+  /** How long a paused run can be resumed; older paused runs are pruned like finished ones. */
+  pausedRunTtlMs?: number;
   /** Model id each agent node of `graph` will run with. */
   resolveModels?: (graph: WorkflowGraph) => Record<string, string>;
   now?: () => Date;
@@ -90,7 +92,11 @@ export function createWorkflowRouter(options: WorkflowRouterOptions): Router {
     };
     try {
       await saveRunRecord(runsDir, record);
-      await pruneRunRecords(runsDir, runsToKeep);
+      await pruneRunRecords(runsDir, {
+        keep: runsToKeep,
+        pausedRunTtlMs: options.pausedRunTtlMs,
+        now: () => now().getTime()
+      });
     } catch (error) {
       logger.error('Failed to persist run result', error);
     }

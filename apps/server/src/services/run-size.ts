@@ -120,13 +120,61 @@ function search(record: WorkflowRunRecord, limitBytes: number, includePausedStat
 }
 
 /**
- * The record as JSON within `limitBytes`. A record that is too big gets its
- * longest texts (log contents and, unless the run is paused, its state)
- * shortened to the longest length that fits, each with a note saying so. A
- * paused run's state is shortened too only when the logs alone are not enough:
- * a resumable run with shortened texts beats a file that comes back empty. The
- * workflow is never shortened; a record that cannot fit even with every text at
- * the minimum length is returned with every text at the minimum.
+ * The record with only the first and last log entries, `keep` in all, and one
+ * warning entry in place of those left out.
+ */
+function omitMiddleLogs(record: WorkflowRunRecord, keep: number): WorkflowRunRecord {
+  const { logs } = record;
+  if (keep >= logs.length) return record;
+  const head = Math.floor(keep / 3);
+  const tail = keep - head;
+  const omitted = logs.length - keep;
+  const marker = {
+    timestamp: logs[head].timestamp,
+    nodeId: 'system',
+    type: 'warn',
+    content: `${omitted} log ${omitted === 1 ? 'entry' : 'entries'} from the middle of this run ${omitted === 1 ? 'was' : 'were'} left out when it was saved, to keep the file within the workspace save limit.`
+  };
+  return { ...record, logs: [...logs.slice(0, head), marker, ...logs.slice(logs.length - tail)] };
+}
+
+/**
+ * Every text at the minimum length and as many log entries as fit, keeping the
+ * start and the end of the run; null if even no log entries do not fit.
+ */
+function searchLogCount(record: WorkflowRunRecord, limitBytes: number): Attempt | null {
+  const attemptWith = (keep: number) => shortenRecord(omitMiddleLogs(record, keep), MIN_TEXT_LENGTH, true);
+  let low = 0;
+  let high = record.logs.length;
+  let best = attemptWith(low);
+  if (byteLength(best.text) > limitBytes) return null;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    const attempt = attemptWith(middle);
+    if (byteLength(attempt.text) <= limitBytes) {
+      low = middle;
+      best = attempt;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return best;
+}
+
+/**
+ * The record as JSON within `limitBytes`, so it never comes back empty after a
+ * return visit. A record that is too big, in order of preference:
+ *
+ * 1. gets its longest texts (log contents and, unless the run is paused, its
+ *    state) shortened to the longest length that fits, each with a note;
+ * 2. also gets a paused run's state shortened: a resumable run with shortened
+ *    texts beats a file that comes back empty;
+ * 3. keeps every text at the minimum length and only the first and last log
+ *    entries that fit, with a warning entry saying how many were left out (a
+ *    run that looped up to the step limit).
+ *
+ * The workflow is never shortened. A record that does not fit even with no log
+ * entries (a workflow of more than 90,000 bytes) is returned as small as it gets.
  */
 export function fitRunRecord(record: WorkflowRunRecord, limitBytes = RUN_FILE_LIMIT_BYTES): FittedRunRecord {
   const original: WorkflowRunRecord = { ...record };
@@ -137,6 +185,7 @@ export function fitRunRecord(record: WorkflowRunRecord, limitBytes = RUN_FILE_LI
       ? whole
       : search(original, limitBytes, false) ??
         search(original, limitBytes, true) ??
-        shortenRecord(original, MIN_TEXT_LENGTH, true);
+        searchLogCount(original, limitBytes) ??
+        shortenRecord(omitMiddleLogs(original, 0), MIN_TEXT_LENGTH, true);
   return { text: fitted.text, shortenedTexts: fitted.shortenedTexts };
 }

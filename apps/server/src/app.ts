@@ -12,6 +12,7 @@ export interface CreateAppOptions {
   dataDir?: string;
   projectRoot: string;
   runsToKeep?: WorkflowRouterOptions['runsToKeep'];
+  pausedRunTtlMs?: WorkflowRouterOptions['pausedRunTtlMs'];
   resolveModels?: WorkflowRouterOptions['resolveModels'];
   now?: WorkflowRouterOptions['now'];
   maxSteps?: number;
@@ -40,6 +41,7 @@ export function createApp(options: CreateAppOptions): { app: Express; store: Run
       dataDir: options.dataDir ?? path.dirname(options.runsDir),
       projectRoot: options.projectRoot,
       runsToKeep: options.runsToKeep,
+      pausedRunTtlMs: options.pausedRunTtlMs,
       resolveModels: options.resolveModels,
       now: options.now,
       maxSteps: options.maxSteps,

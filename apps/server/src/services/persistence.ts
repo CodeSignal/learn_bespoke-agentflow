@@ -159,28 +159,44 @@ export function runStartTimeMs(stored: StoredRunFile): number {
   return stored.modifiedAtMs;
 }
 
+export interface PruneOptions {
+  /** Finished runs kept. Default 20. */
+  keep?: number;
+  /** Most bytes the kept runs' saved files may total. Default 800,000. */
+  limitBytes?: number;
+  /**
+   * How long a paused run can still be resumed (the startup restore's limit).
+   * A paused run saved longer ago than this is pruned like a finished one.
+   * Default: paused runs never expire.
+   */
+  pausedRunTtlMs?: number;
+  now?: () => number;
+}
+
 /**
  * Keeps the newest `keep` finished runs whose saved files, with every paused
  * run's, total at most `limitBytes`, and deletes the rest together with their
- * full copies. A run paused at an approval is never deleted, since the learner
- * can still resume it. From the first finished run that does not fit, every
- * older finished run is deleted, so the kept runs are always the newest ones.
- * Returns the ids of the deleted runs.
+ * full copies. A run paused at an approval is never deleted while the learner
+ * can still resume it; the editor allows one paused run at a time, so few are
+ * kept. From the first other run that does not fit, every older one is deleted,
+ * so the kept runs are always the newest ones. Returns the ids of the deleted
+ * runs.
  */
-export async function pruneRunRecords(
-  runsDir: string,
-  keep = DEFAULT_RUNS_TO_KEEP,
-  limitBytes = RUNS_TOTAL_LIMIT_BYTES
-): Promise<string[]> {
+export async function pruneRunRecords(runsDir: string, options: PruneOptions = {}): Promise<string[]> {
+  const keep = options.keep ?? DEFAULT_RUNS_TO_KEEP;
+  const limitBytes = options.limitBytes ?? RUNS_TOTAL_LIMIT_BYTES;
+  const ttl = options.pausedRunTtlMs ?? Number.POSITIVE_INFINITY;
+  const now = (options.now ?? Date.now)();
+  const resumable = (entry: StoredRunFile) => entry.record.status === 'paused' && now - entry.modifiedAtMs <= ttl;
   const stored = await listRunRecords(runsDir);
   const newestFirst = stored.sort((a, b) => runStartTimeMs(b) - runStartTimeMs(a));
-  const paused = newestFirst.filter((entry) => entry.record.status === 'paused');
+  const paused = newestFirst.filter(resumable);
   let kept = 0;
   let keptBytes = paused.reduce((total, entry) => total + entry.sizeBytes, 0);
   let full = false;
   const deleted: string[] = [];
   for (const entry of newestFirst) {
-    if (entry.record.status === 'paused') continue;
+    if (resumable(entry)) continue;
     full ||= kept >= keep || keptBytes + entry.sizeBytes > limitBytes;
     if (!full) {
       kept += 1;
