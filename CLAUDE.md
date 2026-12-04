@@ -44,6 +44,7 @@ npm run lint
 npm run typecheck
 npm test
 npm run report   # after npm run build:server
+npm run release:local   # build, pack release.tar.gz, boot it like a session
 
 npm --workspace apps/web run test
 npm --workspace apps/server run test
@@ -112,6 +113,7 @@ git submodule update --init --recursive
 - `docs/workflow-semantics.md`
 - `docs/run-persistence.md`
 - `docs/report.md`
+- `docs/releases.md`
 - `docs/configuration.md`
 - `docs/troubleshooting.md`
 - `apps/web/docs/run-readiness.md`
