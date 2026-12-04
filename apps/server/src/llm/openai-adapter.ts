@@ -88,11 +88,20 @@ export class OpenAIAdapter implements ProviderAdapter {
       );
     }
 
+    const choices = request.choices;
     const agent = new Agent({
       name: request.agentName,
       instructions: request.systemPrompt,
       model: request.model,
       tools,
+      ...(choices && choices.length > 0
+        ? {
+            outputType: z.object({
+              choice: z.enum(choices as [string, ...string[]]).describe('The one choice that fits best.'),
+              reason: z.string().describe('One short sentence on why this choice fits.')
+            })
+          }
+        : {}),
       modelSettings: request.reasoningEffort
         ? { reasoning: { effort: request.reasoningEffort as ReasoningEffort } }
         : undefined

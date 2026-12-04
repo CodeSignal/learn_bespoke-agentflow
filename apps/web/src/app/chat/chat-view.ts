@@ -21,15 +21,50 @@ export type ChatViewDeps = {
 
 function mapLogEntryToRole(entry: WorkflowLogEntry): ChatRole | null {
     const type = entry.type || '';
-    if (type.includes('llm_response')) return 'agent';
+    if (type.includes('llm_response') || type === 'choice_made') return 'agent';
+    if (type === 'merge_combined') return 'system';
     if (type.includes('llm_error') || type === 'error') return 'error';
     if (type.includes('input_received')) return 'user';
     return null;
 }
 
+function parseJsonContent(content: string): Record<string, unknown> | null {
+    try {
+        const parsed: unknown = JSON.parse(content);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+    } catch {
+        return null;
+    }
+}
+
+/** "Picked: Urgent" and the agent's reason, as Markdown. */
+export function describeChoiceMade(content: string): string {
+    const event = parseJsonContent(content);
+    const choice = typeof event?.choice === 'string' ? event.choice : '';
+    const reason = typeof event?.reason === 'string' ? event.reason.trim() : '';
+    if (!choice) return content;
+    return reason ? `**Picked: ${choice}**\n\n${reason}` : `**Picked: ${choice}**`;
+}
+
+/** What a Merge node combined, in one line. */
+export function describeMergeCombined(content: string): string {
+    const event = parseJsonContent(content);
+    const sources = Array.isArray(event?.sources) ? event.sources.filter((name): name is string => typeof name === 'string') : [];
+    const expected = typeof event?.expected === 'number' ? event.expected : sources.length;
+    const names = sources.join(', ');
+    if (sources.length < expected) {
+        const skipped = expected - sources.length;
+        return `Merge combined ${sources.length} of ${expected} branches (${skipped === 1 ? 'one' : skipped} did not reach it): ${names}`;
+    }
+    return `Merge combined ${sources.length} ${sources.length === 1 ? 'result' : 'results'}: ${names}`;
+}
+
 function formatLogContent(entry: WorkflowLogEntry): string {
     const content: unknown = entry.content;
-    return typeof content === 'string' ? content : '';
+    if (typeof content !== 'string') return '';
+    if (entry.type === 'choice_made') return describeChoiceMade(content);
+    if (entry.type === 'merge_combined') return describeMergeCombined(content);
+    return content;
 }
 
 function getInitialPromptFromLogs(logs: WorkflowLogEntry[]): string | null {
@@ -282,10 +317,12 @@ export class ChatView {
             }
         } else if (isSubagentCallLogType(type)) {
             this.handleSubagentLogEntry(entry);
-        } else if (type === 'llm_response') {
+        } else if (type === 'llm_response' || type === 'choice_made') {
             this.hideAgentSpinner(GENERIC_AGENT_SPINNER_KEY);
             this.hideAgentSpinner(entry.nodeId);
-            this.appendChatMessage(entry.content || '', 'agent', this.getAgentNameForNode(entry.nodeId));
+            this.appendChatMessage(formatLogContent(entry), 'agent', this.getAgentNameForNode(entry.nodeId));
+        } else if (type === 'merge_combined') {
+            this.appendChatMessage(formatLogContent(entry), 'system');
         } else if (type === 'llm_error' || type === 'error') {
             this.hideAgentSpinner(GENERIC_AGENT_SPINNER_KEY);
             const node = this.deps.getRunNodeById(entry.nodeId);
@@ -314,7 +351,7 @@ export class ChatView {
                 activeAgentNodeCounts.set(entryNodeId, nextCount);
             }
             if (
-                (entry.type === 'llm_response' || entry.type === 'llm_error' || entry.type === 'error') &&
+                (entry.type === 'llm_response' || entry.type === 'choice_made' || entry.type === 'llm_error' || entry.type === 'error') &&
                 entryNode?.type === 'agent' &&
                 entryNodeId
             ) {

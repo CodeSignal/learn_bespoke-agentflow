@@ -1,3 +1,4 @@
+import type { FeatureFlags } from '@agentflow/workflow-graph';
 import type { AppConfig } from '../services/api';
 import type { EditorNode } from './types';
 
@@ -12,6 +13,8 @@ export interface ModelCatalog {
     providers: Record<string, string>;
     defaultEfforts: Record<string, string>;
     defaultModel: string;
+    /** What learners can use; features the server leaves out stay on. */
+    features: Partial<FeatureFlags>;
 }
 
 /**
@@ -32,7 +35,8 @@ export function buildModelCatalog(config: AppConfig): ModelCatalog | null {
         labels: {},
         providers: {},
         defaultEfforts: {},
-        defaultModel: ''
+        defaultModel: '',
+        features: config.features ?? {}
     };
     for (const provider of providers) {
         for (const model of provider.models) {

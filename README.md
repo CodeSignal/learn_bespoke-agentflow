@@ -4,9 +4,10 @@ Visual editor + runtime for building, executing, and auditing agentic LLM workfl
 
 ## What It Does
 
-- Build workflows on a canvas with `Start`, `Agent`, `Condition`, and `Approval` nodes.
+- Build workflows on a canvas with `Start`, `Agent`, `Condition`, `Approval` and `Merge` nodes, plus `Note`s.
 - Run workflows through a server-side engine (streaming by default).
 - Pause on approval nodes and resume with user decisions.
+- Route by meaning with agents that pick one of a list of choices, and combine parallel branches with Merge nodes.
 - Save the canvas to `data/workflow.json` and full run records for replay/audit in `data/runs/`.
 - Print a report of the workflow and runs for an LLM grader (`npm run report`).
 - Support nested agent delegation through subagent tool links.

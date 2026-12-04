@@ -1,4 +1,5 @@
 import type { WorkflowConnection } from '@agentflow/types';
+import type { FeatureFlags } from '@agentflow/workflow-graph';
 import type { ViewportController } from './canvas/viewport';
 import type { EditorNode } from './types';
 
@@ -20,6 +21,8 @@ export type EditorStore = {
     modelDefaultEfforts: Record<string, string>;
     /** Model given to new agent nodes. */
     defaultModel: string;
+    /** What learners can use (`features` in `.config/config.json`); everything by default. */
+    features: FeatureFlags;
 };
 
 /** Pointer and keyboard handlers a port element forwards to. */

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { WorkflowGraph } from '@agentflow/types';
+import { choiceInstructions } from '@agentflow/workflow-engine';
 import type {
   AgentInvocation,
   AgentRespondOptions,
@@ -23,7 +24,7 @@ const ROOT_NODE_ID = '__root__';
 
 type AgentSpec = Pick<
   AgentInvocation,
-  'systemPrompt' | 'model' | 'reasoningEffort' | 'tools' | 'subagents'
+  'systemPrompt' | 'model' | 'reasoningEffort' | 'tools' | 'subagents' | 'choices'
 > & { agentName: string; nodeId: string };
 
 interface RunContext {
@@ -183,9 +184,11 @@ export class ProviderRouterLLM implements WorkflowLLM {
         ? requestedEffort
         : model.defaultReasoningEffort;
 
+    const choices = spec.choices && spec.choices.length > 0 ? spec.choices : undefined;
     return this.adapterFor(lookup.resolved).run({
       agentName: spec.agentName,
-      systemPrompt: spec.systemPrompt,
+      systemPrompt: choices ? `${spec.systemPrompt}\n\n${choiceInstructions(choices)}` : spec.systemPrompt,
+      ...(choices ? { choices } : {}),
       userContent,
       model: model.id,
       reasoningEffort,

@@ -484,3 +484,222 @@ describe('subagents', () => {
     expect(error).toMatch(/Subagents tool is disabled/);
   });
 });
+
+const placed = (id: string, type: string, y: number, data: Record<string, unknown> = {}): WorkflowNode => ({
+  ...node(id, type, data),
+  y
+});
+
+describe('merge node', () => {
+  it('waits for every parallel branch and combines their results by name, top to bottom', async () => {
+    const { llm, calls } = stubLlm(async (invocation) => {
+      if (invocation.systemPrompt === 'slow') await new Promise((resolve) => setTimeout(resolve, 20));
+      return `${invocation.systemPrompt} result`;
+    });
+    const engine = new WorkflowEngine(
+      {
+        nodes: [
+          start('topic'),
+          placed('a', 'agent', 200, { agentName: 'Bottom', systemPrompt: 'fast' }),
+          placed('b', 'agent', 100, { agentName: 'Top', systemPrompt: 'slow' }),
+          node('m', 'merge'),
+          node('w', 'agent', { agentName: 'Writer', systemPrompt: 'writer' })
+        ],
+        connections: [edge('start', 'a'), edge('start', 'b'), edge('a', 'm'), edge('b', 'm'), edge('m', 'w')]
+      },
+      { llm }
+    );
+
+    const result = await engine.run();
+
+    expect(result.status).toBe('completed');
+    const writerCall = calls.find((call) => call.systemPrompt === 'writer');
+    expect(writerCall?.userContent).toBe('## Top\n\nslow result\n\n## Bottom\n\nfast result');
+    expect(calls.filter((call) => call.systemPrompt === 'writer')).toHaveLength(1);
+    expect(logTypes(engine, 'm')).toEqual(['merge_wait', 'step_start', 'merge_combined']);
+    const combined = JSON.parse(engine.getLogs().find((entry) => entry.type === 'merge_combined')!.content);
+    expect(combined).toMatchObject({ sources: ['Top', 'Bottom'], expected: 2 });
+  });
+
+  it('continues with the branches that arrived when another branch went another way', async () => {
+    const { llm, calls } = stubLlm((invocation) => invocation.systemPrompt);
+    const engine = new WorkflowEngine(
+      {
+        nodes: [
+          start('go'),
+          node('a', 'agent', { agentName: 'Researcher', systemPrompt: 'research' }),
+          node('c', 'condition', { conditions: [{ operator: 'contains', value: 'never' }] }),
+          node('b', 'agent', { agentName: 'Skipped', systemPrompt: 'skipped' }),
+          node('m', 'merge'),
+          node('w', 'agent', { systemPrompt: 'writer' })
+        ],
+        connections: [
+          edge('start', 'a'),
+          edge('start', 'c'),
+          edge('c', 'b', 'condition-0'),
+          edge('a', 'm'),
+          edge('b', 'm'),
+          edge('m', 'w')
+        ]
+      },
+      { llm }
+    );
+
+    const result = await engine.run();
+
+    expect(result.status).toBe('completed');
+    expect(calls.map((call) => call.systemPrompt)).toEqual(['research', 'writer']);
+    expect(calls[1].userContent).toBe('## Researcher\n\nresearch');
+    const combined = JSON.parse(engine.getLogs().find((entry) => entry.type === 'merge_combined')!.content);
+    expect(combined).toMatchObject({ sources: ['Researcher'], expected: 2 });
+  });
+
+  it('waits through an approval on one branch', async () => {
+    const { llm, calls } = stubLlm((invocation) => invocation.systemPrompt);
+    const engine = new WorkflowEngine(
+      {
+        nodes: [
+          start('go'),
+          placed('a', 'agent', 0, { agentName: 'Drafter', systemPrompt: 'draft' }),
+          node('ap', 'approval'),
+          placed('b', 'agent', 50, { agentName: 'Checker', systemPrompt: 'check' }),
+          node('m', 'merge'),
+          node('w', 'agent', { systemPrompt: 'writer' })
+        ],
+        connections: [
+          edge('start', 'a'),
+          edge('start', 'b'),
+          edge('a', 'ap'),
+          edge('ap', 'm', 'approve'),
+          edge('b', 'm'),
+          edge('m', 'w')
+        ]
+      },
+      { llm }
+    );
+
+    const paused = await engine.run();
+    expect(paused.status).toBe('paused');
+    expect(calls.map((call) => call.systemPrompt)).not.toContain('writer');
+
+    const result = await engine.resume({ decision: 'approve' });
+
+    expect(result.status).toBe('completed');
+    const writerCalls = calls.filter((call) => call.systemPrompt === 'writer');
+    expect(writerCalls).toHaveLength(1);
+    expect(writerCalls[0].userContent).toBe('## Drafter\n\ndraft\n\n## Checker\n\ncheck');
+  });
+
+  it('runs again in a loop, once per round', async () => {
+    let reviews = 0;
+    const { llm, calls } = stubLlm((invocation) => {
+      if (invocation.systemPrompt === 'review') {
+        reviews += 1;
+        return reviews >= 2 ? 'APPROVED' : 'needs work';
+      }
+      return invocation.systemPrompt;
+    });
+    const engine = new WorkflowEngine(
+      {
+        nodes: [
+          start('go'),
+          node('m', 'merge'),
+          node('w', 'agent', { agentName: 'Writer', systemPrompt: 'write' }),
+          node('r', 'agent', { agentName: 'Reviewer', systemPrompt: 'review' }),
+          node('c', 'condition', { conditions: [{ operator: 'contains', value: 'approved' }] })
+        ],
+        connections: [
+          edge('start', 'm'),
+          edge('m', 'w'),
+          edge('w', 'r'),
+          edge('r', 'c'),
+          edge('c', 'm', 'false')
+        ]
+      },
+      { llm }
+    );
+
+    const result = await engine.run();
+
+    expect(result.status).toBe('completed');
+    expect(calls.map((call) => call.systemPrompt)).toEqual(['write', 'review', 'write', 'review']);
+    expect(calls[2].userContent).toBe('## Reviewer\n\nneeds work');
+  });
+});
+
+describe('agent that picks one of its choices', () => {
+  const triage = (choices: unknown[] = ['Urgent', 'Routine', 'Spam']) =>
+    node('t', 'agent', { agentName: 'Triage', answerMode: 'choice', choices, userPrompt: 'Sort: {{PREVIOUS_OUTPUT}}' });
+
+  it('asks for a choice, follows its exit and passes on what it received', async () => {
+    const { llm, calls } = stubLlm((invocation) =>
+      invocation.choices ? JSON.stringify({ choice: 'Routine', reason: 'Nothing is on fire.' }) : 'handled'
+    );
+    const engine = new WorkflowEngine(
+      {
+        nodes: [start('Printer is low on toner'), triage(), node('u', 'agent'), node('r', 'agent')],
+        connections: [edge('start', 't'), edge('t', 'u', 'choice-0'), edge('t', 'r', 'choice-1')]
+      },
+      { llm }
+    );
+
+    const result = await engine.run();
+
+    expect(result.status).toBe('completed');
+    expect(calls[0].choices).toEqual(['Urgent', 'Routine', 'Spam']);
+    expect(calls[0].userContent).toBe('Sort: Printer is low on toner');
+    expect(calls).toHaveLength(2);
+    expect(calls[1].userContent).toBe('Printer is low on toner');
+    expect(result.state.t).toEqual({ choice: 'Routine', index: 1, reason: 'Nothing is on fire.' });
+    expect(logTypes(engine, 't')).toEqual(['step_start', 'start_prompt', 'choice_made']);
+    expect(logTypes(engine, 'u')).toEqual([]);
+  });
+
+  it('ends the branch when the picked choice has no exit connected', async () => {
+    const { llm, calls } = stubLlm(() => JSON.stringify({ choice: 'spam', reason: 'Advert.' }));
+    const engine = new WorkflowEngine(
+      {
+        nodes: [start('Buy now'), triage(), node('u', 'agent')],
+        connections: [edge('start', 't'), edge('t', 'u', 'choice-0')]
+      },
+      { llm }
+    );
+
+    const result = await engine.run();
+
+    expect(result.status).toBe('completed');
+    expect(calls).toHaveLength(1);
+    expect(result.state.t).toMatchObject({ choice: 'Spam', index: 2 });
+  });
+
+  it('numbers exits by position in the saved list, skipping nothing', async () => {
+    const { llm, calls } = stubLlm((invocation) =>
+      invocation.choices ? JSON.stringify({ choice: 'Later', reason: '' }) : 'ok'
+    );
+    const engine = new WorkflowEngine(
+      {
+        nodes: [start('x'), triage(['Now', '  ', 'Later']), node('l', 'agent')],
+        connections: [edge('start', 't'), edge('t', 'l', 'choice-2')]
+      },
+      { llm }
+    );
+
+    await engine.run();
+
+    expect(calls[0].choices).toEqual(['Now', 'Later']);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('fails the run when the answer is not one of the choices', async () => {
+    const { llm } = stubLlm(() => JSON.stringify({ choice: 'Maybe', reason: '' }));
+    const engine = new WorkflowEngine(
+      { nodes: [start('x'), triage()], connections: [edge('start', 't')] },
+      { llm }
+    );
+
+    const result = await engine.run();
+
+    expect(result.status).toBe('failed');
+    expect(engine.getLogs().at(-1)?.content).toMatch(/did not pick one of its choices/);
+  });
+});

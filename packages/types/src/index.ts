@@ -1,4 +1,4 @@
-export type KnownNodeType = 'start' | 'agent' | 'condition' | 'approval';
+export type KnownNodeType = 'start' | 'agent' | 'condition' | 'approval' | 'merge' | 'note';
 
 /**
  * Known node types plus an open string so graphs saved by older versions
@@ -21,6 +21,12 @@ export interface Condition {
 
 export type AgentTools = Record<string, boolean>;
 
+/**
+ * How an Agent node answers: `text` (the default) writes free text; `choice`
+ * picks one of `choices` and branches on it, one exit per choice.
+ */
+export type AgentAnswerMode = 'text' | 'choice';
+
 /** The data fields each built-in node type uses. */
 export interface WorkflowNodeData extends BaseNodeData {
   initialInput?: string;
@@ -30,7 +36,13 @@ export interface WorkflowNodeData extends BaseNodeData {
   model?: string;
   reasoningEffort?: string;
   tools?: AgentTools;
+  /** Agent nodes: absent means `text`. */
+  answerMode?: AgentAnswerMode;
+  /** Agent nodes in `choice` mode: the options, one exit each. */
+  choices?: string[];
   prompt?: string;
+  /** Note nodes: the note's text. */
+  text?: string;
   /** Single-condition string written by old versions; upgraded on load. */
   condition?: string;
   conditions?: Condition[];

@@ -76,6 +76,22 @@ describe('AnthropicAdapter', () => {
     expect(bodies[0]).not.toHaveProperty('fallbacks');
   });
 
+  it('asks for structured output limited to the choices of a "Pick one" agent', async () => {
+    const { client, bodies } = fakeClient(() => text('{"choice":"Spam","reason":"An advert."}'));
+    const adapter = new AnthropicAdapter({ apiKey: 'unused', client });
+
+    const output = await adapter.run({ ...baseRequest, reasoningEffort: 'low', choices: ['Urgent', 'Spam'] });
+
+    expect(JSON.parse(output)).toEqual({ choice: 'Spam', reason: 'An advert.' });
+    expect(bodies[0].output_config).toMatchObject({
+      effort: 'low',
+      format: {
+        type: 'json_schema',
+        schema: { properties: { choice: { enum: ['Urgent', 'Spam'] } }, required: ['choice', 'reason'] }
+      }
+    });
+  });
+
   it('adds the web search server tool and the refusal fallback when configured', async () => {
     const { client, bodies, headers } = fakeClient(() => text('ok'));
     const adapter = new AnthropicAdapter({ apiKey: 'unused', client });

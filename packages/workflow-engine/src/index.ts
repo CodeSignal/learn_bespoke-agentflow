@@ -42,6 +42,55 @@ export interface AgentInvocation {
   reasoningEffort?: string;
   tools?: AgentToolsConfig;
   subagents?: AgentSubagentInvocation[];
+  /**
+   * Set when the agent must pick exactly one of these choices instead of
+   * writing text. The LLM then answers with the JSON of a {@link ChoiceAnswer}.
+   */
+  choices?: string[];
+}
+
+/** What an agent that picks one of its choices answers, as JSON. */
+export interface ChoiceAnswer {
+  choice: string;
+  /** One sentence on why. */
+  reason: string;
+}
+
+/** The JSON schema of a {@link ChoiceAnswer} limited to `choices`, for providers' structured output. */
+export function choiceAnswerSchema(choices: string[]): Record<string, unknown> {
+  return {
+    type: 'object',
+    properties: {
+      choice: { type: 'string', enum: choices, description: 'The one choice that fits best.' },
+      reason: { type: 'string', description: 'One short sentence on why this choice fits.' }
+    },
+    required: ['choice', 'reason'],
+    additionalProperties: false
+  };
+}
+
+/** Added to the system prompt of an agent that picks one of its choices. */
+export function choiceInstructions(choices: string[]): string {
+  const list = choices.map((choice) => `"${choice}"`).join(', ');
+  return `Answer by picking exactly one of these choices: ${list}. Give a one-sentence reason for your pick.`;
+}
+
+/** Logged when an agent picked one of its choices, as JSON content. */
+export interface ChoiceMadeEvent {
+  choice: string;
+  /** Position of the choice in the node's list, which names its exit (`choice-<index>`). */
+  index: number;
+  reason: string;
+}
+
+/** Logged when a Merge node combined the results of its branches, as JSON content. */
+export interface MergeCombinedEvent {
+  /** The names of the branches combined, in the order they appear in the output. */
+  sources: string[];
+  /** How many incoming branches the Merge node has. */
+  expected: number;
+  /** The combined text passed to the next step. */
+  output: string;
 }
 
 export type SubagentRuntimeEventType =
@@ -130,10 +179,12 @@ const DEFAULT_SYSTEM_PROMPT = 'You are a helpful assistant.';
 const DEFAULT_REASONING = 'low';
 const PREVIOUS_OUTPUT_PLACEHOLDER = /\{\{PREVIOUS_OUTPUT\}\}/g;
 const CONDITION_HANDLE_PREFIX = 'condition-';
+const CHOICE_HANDLE_PREFIX = 'choice-';
 const SUBAGENT_HANDLE = 'subagent';
 const APPROVAL_CONTEXTS_STATE_KEY = '__approval_contexts__';
 const PENDING_APPROVAL_QUEUE_STATE_KEY = '__pending_approval_queue__';
 const DEFERRED_NODE_QUEUE_STATE_KEY = '__deferred_node_queue__';
+const MERGE_INPUTS_STATE_KEY = '__merge_inputs__';
 
 type ConditionOperator = 'equal' | 'contains';
 
@@ -145,6 +196,14 @@ interface Condition {
 interface DeferredNodeExecution {
   nodeId: string;
   previousOutput: unknown;
+  /** The node the output came from, which a Merge node needs to know. */
+  from?: string;
+}
+
+/** A result that reached a Merge node and waits for the other branches. */
+interface MergeArrival {
+  from: string;
+  output: unknown;
 }
 
 class AgentCallAbortedError extends Error {
@@ -263,6 +322,7 @@ export class WorkflowEngine {
     delete this.state[APPROVAL_CONTEXTS_STATE_KEY];
     delete this.state[PENDING_APPROVAL_QUEUE_STATE_KEY];
     delete this.state[DEFERRED_NODE_QUEUE_STATE_KEY];
+    delete this.state[MERGE_INPUTS_STATE_KEY];
     delete this.state.pre_approval_output;
     this.log('system', 'cancelled', 'Workflow cancelled');
     this.abortController.abort();
@@ -293,9 +353,7 @@ export class WorkflowEngine {
 
     this.currentNodeId = startNode.id;
     await this.processNode(startNode);
-    if (this.status === 'running') {
-      await this.drainDeferredNodes();
-    }
+    await this.settle();
     if (this.status === 'running') {
       this.status = 'completed';
       this.currentNodeId = null;
@@ -342,9 +400,7 @@ export class WorkflowEngine {
     this.state.previous_output = previousOutput;
 
     await this.processConnections(currentNode.id, connections, previousOutput);
-    if (this.getStatus() === 'running') {
-      await this.drainDeferredNodes();
-    }
+    await this.settle();
     if (this.getStatus() === 'running') {
       const nextPendingApprovalNodeId = this.dequeuePendingApproval();
       if (nextPendingApprovalNodeId) {
@@ -401,10 +457,17 @@ export class WorkflowEngine {
     this.log(resolvedNodeId, event.type, JSON.stringify(event));
   }
 
+  /**
+   * Runs one node and what follows it. `from` is the node the input came
+   * from; `merged` is set when a Merge node runs with its combined input,
+   * rather than receiving one branch's result.
+   */
   private async processNode(
     node: WorkflowNode,
     previousOutput: unknown = this.state.previous_output,
-    writeSharedPreviousOutput = true
+    writeSharedPreviousOutput = true,
+    from?: string,
+    merged?: MergeCombinedEvent
   ): Promise<unknown> {
     if (this.status !== 'running') {
       if (this.status === 'paused' && this.waitingForInput) {
@@ -415,9 +478,14 @@ export class WorkflowEngine {
         } else {
           // A sibling branch reached this node after an approval paused the
           // run. Queue it so it runs on resume instead of being dropped.
-          this.enqueueDeferredNode(node.id, previousOutput);
+          this.enqueueDeferredNode(node.id, previousOutput, from);
         }
       }
+      return undefined;
+    }
+
+    if (node.type === 'merge' && !merged) {
+      await this.arriveAtMerge(node, previousOutput, from);
       return undefined;
     }
 
@@ -440,7 +508,15 @@ export class WorkflowEngine {
           output = node.data?.initialInput || '';
           break;
         case 'agent':
+          if (this.isChoiceAgent(node)) {
+            await this.executeChoiceAgentNode(node, previousOutput, writeSharedPreviousOutput);
+            return undefined;
+          }
           output = await this.executeAgentNode(node, previousOutput);
+          break;
+        case 'merge':
+          output = merged?.output ?? '';
+          this.log(node.id, 'merge_combined', JSON.stringify(merged));
           break;
         case 'condition': {
           const nextConnections = this.evaluateConditionBranches(node, previousOutput);
@@ -474,7 +550,9 @@ export class WorkflowEngine {
       this.state[node.id] = output;
 
       const nextConnections = this.getOutgoingExecutionConnections(node);
-      await this.processConnections(node.id, nextConnections, output, writeSharedPreviousOutput);
+      // Merged branches are one path again, so a Merge node's output is shared.
+      const shared = writeSharedPreviousOutput || node.type === 'merge';
+      await this.processConnections(node.id, nextConnections, output, shared);
       return output;
     } catch (error) {
       // The run was cancelled or a sibling branch already failed: this error is
@@ -526,11 +604,11 @@ export class WorkflowEngine {
     }
 
     if (nextNodes.length === 1) {
-      await this.processNode(nextNodes[0], previousOutput, writeSharedPreviousOutput);
+      await this.processNode(nextNodes[0], previousOutput, writeSharedPreviousOutput, sourceNodeId);
       return;
     }
 
-    await Promise.all(nextNodes.map((nextNode) => this.processNode(nextNode, previousOutput, false)));
+    await Promise.all(nextNodes.map((nextNode) => this.processNode(nextNode, previousOutput, false, sourceNodeId)));
   }
 
   private deferConnections(
@@ -544,7 +622,28 @@ export class WorkflowEngine {
         this.log(sourceNodeId, 'warn', `Connection target "${connection.target}" not found`);
         continue;
       }
-      this.enqueueDeferredNode(nextNode.id, previousOutput);
+      this.enqueueDeferredNode(nextNode.id, previousOutput, sourceNodeId);
+    }
+  }
+
+  /**
+   * Runs what is left once every branch has gone as far as it can: deferred
+   * nodes, then Merge nodes still waiting for branches that will not come
+   * (they went another way at a Condition, or ended), with what they have.
+   * Stops while an approval waits, since its branch may still reach a Merge.
+   */
+  private async settle(): Promise<void> {
+    while (this.status === 'running') {
+      await this.drainDeferredNodes();
+      if (this.status !== 'running' || this.hasPendingApprovals()) return;
+      const nodeId = Object.keys(this.getMergeInputs())[0];
+      if (!nodeId) return;
+      const node = this.graph.nodes.find((candidate) => candidate.id === nodeId);
+      if (!node) {
+        this.takeMergeArrivals(nodeId);
+        continue;
+      }
+      await this.fireMerge(node);
     }
   }
 
@@ -561,7 +660,106 @@ export class WorkflowEngine {
         continue;
       }
 
-      await this.processNode(node, deferred.previousOutput);
+      await this.processNode(node, deferred.previousOutput, true, deferred.from);
+    }
+  }
+
+  // --- Merge ---
+
+  private getMergeInputs(): Record<string, MergeArrival[]> {
+    const raw = this.state[MERGE_INPUTS_STATE_KEY];
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      return raw as Record<string, MergeArrival[]>;
+    }
+    return {};
+  }
+
+  private takeMergeArrivals(nodeId: string): MergeArrival[] {
+    const inputs = this.getMergeInputs();
+    const arrivals = Array.isArray(inputs[nodeId]) ? inputs[nodeId] : [];
+    delete inputs[nodeId];
+    if (Object.keys(inputs).length === 0) {
+      delete this.state[MERGE_INPUTS_STATE_KEY];
+    }
+    return arrivals;
+  }
+
+  /** The nodes with an execution connection into `nodeId`. */
+  private getIncomingSources(nodeId: string): string[] {
+    const sources = this.graph.connections
+      .filter((connection) => connection.target === nodeId && !this.isSubagentConnection(connection))
+      .map((connection) => connection.source);
+    return [...new Set(sources)];
+  }
+
+  /**
+   * Records one branch's result at a Merge node, and runs the node once every
+   * incoming branch has arrived. Branches that never arrive are handled by
+   * {@link settle}.
+   */
+  private async arriveAtMerge(node: WorkflowNode, previousOutput: unknown, from?: string): Promise<void> {
+    const inputs = this.getMergeInputs();
+    const arrivals = Array.isArray(inputs[node.id]) ? inputs[node.id] : [];
+    arrivals.push({ from: from ?? '', output: previousOutput });
+    inputs[node.id] = arrivals;
+    this.state[MERGE_INPUTS_STATE_KEY] = inputs;
+
+    const arrived = new Set(arrivals.map((arrival) => arrival.from));
+    const missing = this.getIncomingSources(node.id).filter((source) => !arrived.has(source));
+    if (missing.length > 0) {
+      const waitingFor = missing.length === 1 ? '1 more branch' : `${missing.length} more branches`;
+      this.log(node.id, 'merge_wait', `Received the result of ${this.branchName(from)}; waiting for ${waitingFor}.`);
+      return;
+    }
+    await this.fireMerge(node);
+  }
+
+  private async fireMerge(node: WorkflowNode): Promise<void> {
+    const arrivals = this.takeMergeArrivals(node.id);
+    if (arrivals.length === 0) return;
+    const position = (nodeId: string) => {
+      const source = this.graph.nodes.find((candidate) => candidate.id === nodeId);
+      return source ? [source.y, source.x] : [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
+    };
+    // Top to bottom as on the canvas, so the combined text reads like the workflow looks.
+    const ordered = arrivals
+      .map((arrival, order) => ({ ...arrival, order }))
+      .sort((a, b) => {
+        const [ay, ax] = position(a.from);
+        const [by, bx] = position(b.from);
+        return ay - by || ax - bx || a.order - b.order;
+      });
+    const sources = ordered.map((arrival) => this.branchName(arrival.from));
+    const output = ordered
+      .map((arrival, index) => `## ${sources[index]}\n\n${this.outputText(arrival.output).trim()}`)
+      .join('\n\n');
+    const merged: MergeCombinedEvent = {
+      sources,
+      expected: this.getIncomingSources(node.id).length,
+      output
+    };
+    await this.processNode(node, output, true, undefined, merged);
+  }
+
+  /**
+   * The name a branch's result goes by in a Merge node's output: the agent
+   * that wrote it, found by walking back through Conditions and Approvals.
+   */
+  private branchName(nodeId: string | undefined, seen = new Set<string>()): string {
+    const node = nodeId ? this.graph.nodes.find((candidate) => candidate.id === nodeId) : undefined;
+    if (!node || seen.has(node.id)) return 'Branch';
+    seen.add(node.id);
+    switch (node.type) {
+      case 'agent':
+        return (typeof node.data?.agentName === 'string' && node.data.agentName.trim()) || 'Agent';
+      case 'start':
+        return 'Start';
+      case 'merge':
+        return 'Merge';
+      default: {
+        const sources = this.getIncomingSources(node.id);
+        return sources.length === 1 ? this.branchName(sources[0], seen) : 'Branch';
+      }
     }
   }
 
@@ -577,6 +775,8 @@ export class WorkflowEngine {
         return 'condition node';
       case 'approval':
         return 'approval node';
+      case 'merge':
+        return 'merge node';
       default:
         return `${node.type} node`;
     }
@@ -640,15 +840,14 @@ export class WorkflowEngine {
     return input === expectedValue;
   }
 
-  private async executeAgentNode(node: WorkflowNode, previousOutput: unknown): Promise<string> {
-    // Resolve previousOutput to a string for template substitution
-    let lastOutputStr = '';
-    if (typeof previousOutput === 'string') {
-      lastOutputStr = previousOutput;
-    } else if (previousOutput !== undefined && previousOutput !== null) {
-      lastOutputStr = JSON.stringify(previousOutput);
-    }
+  private outputText(output: unknown): string {
+    if (typeof output === 'string') return output;
+    if (output === undefined || output === null) return '';
+    return JSON.stringify(output);
+  }
 
+  /** The previous output as the text an agent receives. */
+  private agentInputText(previousOutput: unknown): string {
     // If the previous output was an approval object, use the last safe non-approval output
     if (
       previousOutput &&
@@ -656,8 +855,98 @@ export class WorkflowEngine {
       ('decision' in (previousOutput as Record<string, unknown>) ||
         'note' in (previousOutput as Record<string, unknown>))
     ) {
-      lastOutputStr = this.findLastNonApprovalOutput() || '';
+      return this.findLastNonApprovalOutput() || '';
     }
+    return this.outputText(previousOutput);
+  }
+
+  private isChoiceAgent(node: WorkflowNode): boolean {
+    return node.data?.answerMode === 'choice';
+  }
+
+  /** The choices the agent may pick: trimmed, non-empty and without repeats. */
+  private getChoices(node: WorkflowNode): string[] {
+    const raw = Array.isArray(node.data?.choices) ? (node.data.choices as unknown[]) : [];
+    const seen = new Set<string>();
+    const choices: string[] = [];
+    for (const value of raw) {
+      const choice = typeof value === 'string' ? value.trim() : '';
+      if (!choice || seen.has(choice.toLowerCase())) continue;
+      seen.add(choice.toLowerCase());
+      choices.push(choice);
+    }
+    return choices;
+  }
+
+  /**
+   * Runs an agent that picks one of its choices, then follows that choice's
+   * exit. The next step receives what this agent received (the item it sorted),
+   * not the name of the choice.
+   */
+  private async executeChoiceAgentNode(
+    node: WorkflowNode,
+    previousOutput: unknown,
+    writeSharedPreviousOutput: boolean
+  ): Promise<void> {
+    const choices = this.getChoices(node);
+    if (choices.length === 0) {
+      throw new Error('This agent has no choices to pick from.');
+    }
+    const answer = await this.callAgent(node, previousOutput, choices);
+    if (this.shouldSkipPostNodePropagation()) return;
+
+    const picked = this.parseChoiceAnswer(answer, choices);
+    if (!picked) {
+      throw new Error(`The agent did not pick one of its choices. It answered: ${answer.slice(0, 300)}`);
+    }
+    // Exits are numbered by position in the saved list, blanks and repeats included.
+    const rawChoices = Array.isArray(node.data?.choices) ? (node.data.choices as unknown[]) : [];
+    const index = rawChoices.findIndex(
+      (value) => typeof value === 'string' && value.trim().toLowerCase() === picked.choice.toLowerCase()
+    );
+    const event: ChoiceMadeEvent = { choice: picked.choice, index, reason: picked.reason };
+    this.log(node.id, 'choice_made', JSON.stringify(event));
+
+    const forward = this.agentInputText(previousOutput);
+    if (writeSharedPreviousOutput) {
+      this.state.previous_output = forward;
+    }
+    this.state[node.id] = event;
+    const handle = `${CHOICE_HANDLE_PREFIX}${index}`;
+    const nextConnections = this.graph.connections.filter(
+      (connection) => connection.source === node.id && connection.sourceHandle === handle
+    );
+    await this.processConnections(node.id, nextConnections, forward, writeSharedPreviousOutput);
+  }
+
+  /** Reads a {@link ChoiceAnswer}, tolerating a bare choice name; null if no choice matches. */
+  private parseChoiceAnswer(answer: string, choices: string[]): ChoiceAnswer | null {
+    const match = (value: unknown) =>
+      typeof value === 'string'
+        ? choices.find((choice) => choice.toLowerCase() === value.trim().toLowerCase())
+        : undefined;
+    try {
+      const parsed = JSON.parse(answer) as Record<string, unknown>;
+      const choice = match(parsed?.choice);
+      if (choice) {
+        return { choice, reason: typeof parsed.reason === 'string' ? parsed.reason.trim() : '' };
+      }
+    } catch {
+      // not JSON: try the text itself below
+    }
+    const choice = match(answer.replace(/^["'`*\s]+|["'`*.\s]+$/g, ''));
+    return choice ? { choice, reason: '' } : null;
+  }
+
+  private async executeAgentNode(node: WorkflowNode, previousOutput: unknown): Promise<string> {
+    const responseText = await this.callAgent(node, previousOutput);
+    this.log(node.id, 'llm_response', responseText);
+    return responseText;
+  }
+
+  /** Builds the agent's invocation, logs its input and returns the model's answer. */
+  private async callAgent(node: WorkflowNode, previousOutput: unknown, choices?: string[]): Promise<string> {
+    const lastOutputStr = this.agentInputText(previousOutput);
 
     const userPrompt = node.data?.userPrompt;
     let userContent: string;
@@ -678,7 +967,8 @@ export class WorkflowEngine {
       model: (node.data?.model as string) || this.defaultModel,
       reasoningEffort: (node.data?.reasoningEffort as string) || DEFAULT_REASONING,
       tools: node.data?.tools as AgentToolsConfig,
-      subagents: subagents.length > 0 ? subagents : undefined
+      subagents: subagents.length > 0 ? subagents : undefined,
+      ...(choices ? { choices } : {})
     };
 
     this.log(node.id, 'start_prompt', invocation.userContent || '');
@@ -704,7 +994,6 @@ export class WorkflowEngine {
     if (signal.aborted) {
       throw new AgentCallAbortedError();
     }
-    this.log(node.id, 'llm_response', responseText);
     return responseText;
   }
 
@@ -906,6 +1195,11 @@ export class WorkflowEngine {
     return queue;
   }
 
+  private hasPendingApprovals(): boolean {
+    const raw = this.state[PENDING_APPROVAL_QUEUE_STATE_KEY];
+    return Array.isArray(raw) && raw.length > 0;
+  }
+
   private enqueuePendingApproval(nodeId: string): void {
     if (this.currentNodeId === nodeId) return;
     const queue = this.getPendingApprovalQueue();
@@ -943,7 +1237,12 @@ export class WorkflowEngine {
         if (!entry || typeof entry !== 'object') return [];
         const nodeId = (entry as { nodeId?: unknown }).nodeId;
         if (typeof nodeId !== 'string') return [];
-        return [{ nodeId, previousOutput: (entry as { previousOutput?: unknown }).previousOutput }];
+        const from = (entry as { from?: unknown }).from;
+        return [{
+          nodeId,
+          previousOutput: (entry as { previousOutput?: unknown }).previousOutput,
+          ...(typeof from === 'string' ? { from } : {})
+        }];
       });
       if (queue.length !== raw.length) {
         this.state[DEFERRED_NODE_QUEUE_STATE_KEY] = queue;
@@ -955,9 +1254,9 @@ export class WorkflowEngine {
     return queue;
   }
 
-  private enqueueDeferredNode(nodeId: string, previousOutput: unknown): void {
+  private enqueueDeferredNode(nodeId: string, previousOutput: unknown, from?: string): void {
     const queue = this.getDeferredNodeQueue();
-    queue.push({ nodeId, previousOutput });
+    queue.push({ nodeId, previousOutput, ...(from ? { from } : {}) });
   }
 
   private dequeueDeferredNode(): DeferredNodeExecution | null {

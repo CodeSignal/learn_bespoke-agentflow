@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaTool } from '@anthropic-ai/sdk/helpers/beta/json-schema';
+import { choiceAnswerSchema } from '@agentflow/workflow-engine';
 import { MAX_AGENT_TURNS, SUBAGENT_INPUT_DESCRIPTION } from './provider-adapter.js';
 import type { AgentRequest, ProviderAdapter, WebSearchActivity } from './provider-adapter.js';
 
@@ -80,6 +81,13 @@ export class AnthropicAdapter implements ProviderAdapter {
     // one depth control they all accept.
     if (request.reasoningEffort) {
       params.output_config = { effort: request.reasoningEffort as Effort };
+    }
+
+    if (request.choices) {
+      params.output_config = {
+        ...params.output_config,
+        format: { type: 'json_schema', schema: choiceAnswerSchema(request.choices) }
+      };
     }
 
     if (request.refusalFallback) {

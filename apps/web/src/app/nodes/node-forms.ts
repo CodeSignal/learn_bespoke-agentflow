@@ -10,11 +10,15 @@ import type { DropdownEntry } from '../ds-loader';
 import type { DropdownInstance, DropdownItem } from '../ds-loader';
 import type { EditorHost } from '../editor-host';
 import {
+    getChoices,
     getConditions,
+    isChoiceAgent,
     isSubagentConnection,
     isSubagentTargetNode,
     normalizeCondition,
-    removeCondition
+    removeChoice,
+    removeCondition,
+    setAnswerMode
 } from '@agentflow/workflow-graph';
 import { escapeHtml } from '../markdown';
 import type { EditorNode } from '../types';
@@ -186,33 +190,42 @@ export class NodeForms {
             }
 
             // Model
-            const { modelOptions, modelEfforts, modelLabels, modelProviders, modelDefaultEfforts, defaultModel } = host.store;
+            const { modelOptions, modelEfforts, modelLabels, modelProviders, modelDefaultEfforts, defaultModel, features } = host.store;
             const currentModel = data.model || defaultModel || modelOptions[0];
+            // A task can hide settings from learners (`features` in the
+            // configuration). A hidden tool or "Pick one" still shows on a node
+            // that already uses it, from the task's starting workflow.
+            const showModel = features.modelPicker;
+            const showEffort = features.reasoningEffort;
             const modelDropdown = document.createElement('div');
             modelDropdown.className = 'ds-dropdown';
-            container.appendChild(buildGroupLabel('Model', modelDropdown, 'model'));
-            container.appendChild(modelDropdown);
-            void this.setupDropdown(
-                container,
-                modelDropdown,
-                buildModelPickerItems(modelOptions, modelLabels, modelProviders),
-                currentModel,
-                'Select model',
-                (value) => {
-                    data.model = value;
-                    view.updatePreview(node);
-                    host.commitHistory();
-                    // The reasoning-effort options depend on the model, so rebuild
-                    // this node's form only (after the dropdown finishes its own handling).
-                    queueMicrotask(() => host.rerenderNodeForm(node));
-                }
-            );
+            if (showModel) {
+                container.appendChild(buildGroupLabel('Model', modelDropdown, 'model'));
+                container.appendChild(modelDropdown);
+                void this.setupDropdown(
+                    container,
+                    modelDropdown,
+                    buildModelPickerItems(modelOptions, modelLabels, modelProviders),
+                    currentModel,
+                    'Select model',
+                    (value) => {
+                        data.model = value;
+                        view.updatePreview(node);
+                        host.commitHistory();
+                        // The reasoning-effort options depend on the model, so rebuild
+                        // this node's form only (after the dropdown finishes its own handling).
+                        queueMicrotask(() => host.rerenderNodeForm(node));
+                    }
+                );
+            }
 
             // Reasoning Effort
             const effortDropdown = document.createElement('div');
             effortDropdown.className = 'ds-dropdown';
-            container.appendChild(buildGroupLabel('Reasoning Effort', effortDropdown, 'effort'));
-            container.appendChild(effortDropdown);
+            if (showEffort) {
+                container.appendChild(buildGroupLabel('Reasoning Effort', effortDropdown, 'effort'));
+                container.appendChild(effortDropdown);
+            }
             const effortSource = modelEfforts[currentModel] ?? [];
             const effortOptions: DropdownItem[] = effortSource.map((optValue: string) => ({
                 value: optValue,
@@ -225,6 +238,8 @@ export class NodeForms {
                 ?? '';
             if (selectedEffort) {
                 data.reasoningEffort = selectedEffort;
+            }
+            if (selectedEffort && showEffort) {
                 void this.setupDropdown(
                     container,
                     effortDropdown,
@@ -240,11 +255,15 @@ export class NodeForms {
             }
 
             // Tools
+            const toolFeatures: Record<string, boolean> = { web_search: features.webSearch, subagents: features.subagents };
+            const visibleTools = TOOLS_CONFIG.filter(
+                (tool) => toolFeatures[tool.key] !== false || Boolean(data.tools?.[tool.key])
+            );
             const toolsList = document.createElement('div');
             toolsList.className = 'tools-checkbox-group';
-            container.appendChild(buildGroupLabel('Tools', toolsList, 'tools'));
+            if (visibleTools.length > 0) container.appendChild(buildGroupLabel('Tools', toolsList, 'tools'));
 
-            TOOLS_CONFIG.forEach((tool) => {
+            visibleTools.forEach((tool) => {
                 const label = document.createElement('label');
                 label.className = 'input-checkbox input-checkbox-small';
 
@@ -292,7 +311,11 @@ export class NodeForms {
                 toolsList.appendChild(label);
             });
 
-            container.appendChild(toolsList);
+            if (visibleTools.length > 0) container.appendChild(toolsList);
+
+            if (features.pickOne || isChoiceAgent(node)) {
+                this.renderAnswerSettings(node, container, isSubagentTarget, buildGroupLabel);
+            }
 
         } else if (node.type === 'condition') {
             const conditions = getConditions(node);
@@ -394,5 +417,116 @@ export class NodeForms {
         } else {
             container.textContent = 'No configurable options for this node.';
         }
+    }
+
+    /** "Answer": free text, or pick one of a list of choices with one exit each. */
+    private renderAnswerSettings(
+        node: EditorNode,
+        container: HTMLElement,
+        isSubagentTarget: boolean,
+        buildGroupLabel: (text: string, group: HTMLElement, name: string) => HTMLLabelElement
+    ): void {
+        const { host, view } = this;
+        const data = node.data ?? (node.data = {});
+
+        /** Rebuilds only this node after its exits changed. */
+        const refreshAfterExitChange = () => {
+            view.updatePreview(node);
+            host.rerenderNodeForm(node);
+            host.refreshNodePorts(node);
+            host.renderConnections();
+            host.updateRunButton();
+            host.commitHistory();
+        };
+
+        const answerDropdown = document.createElement('div');
+        answerDropdown.className = 'ds-dropdown';
+        container.appendChild(buildGroupLabel('Answer', answerDropdown, 'answer'));
+        if (isSubagentTarget) {
+            const note = document.createElement('div');
+            note.className = 'subagent-input-lock-note';
+            note.textContent = 'A subagent answers its parent agent in text.';
+            container.appendChild(note);
+            return;
+        }
+        container.appendChild(answerDropdown);
+        void this.setupDropdown(
+            container,
+            answerDropdown,
+            [
+                { value: 'text', label: 'Free text' },
+                { value: 'choice', label: 'Pick one' }
+            ],
+            isChoiceAgent(node) ? 'choice' : 'text',
+            'Select answer',
+            (value) => {
+                const mode = value === 'choice' ? 'choice' : 'text';
+                if (mode === (isChoiceAgent(node) ? 'choice' : 'text')) return;
+                host.store.connections = setAnswerMode(node, mode, host.store.connections);
+                queueMicrotask(refreshAfterExitChange);
+            }
+        );
+
+        if (!isChoiceAgent(node)) return;
+
+        const hint = document.createElement('div');
+        hint.className = 'answer-hint';
+        hint.textContent = 'The agent picks one choice and the run follows that exit. The next step gets what this agent received.';
+        container.appendChild(hint);
+
+        const choices = getChoices(node);
+        const choiceList = document.createElement('div');
+        choiceList.className = 'choice-list';
+        container.appendChild(buildGroupLabel('Choices', choiceList, 'choices'));
+
+        choices.forEach((choice, index) => {
+            const row = document.createElement('div');
+            row.className = 'choice-row';
+            row.dataset.index = String(index);
+
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'input';
+            input.placeholder = `Choice ${index + 1}`;
+            input.setAttribute('aria-label', `Choice ${index + 1}`);
+            input.value = choice;
+            input.addEventListener('input', () => {
+                choices[index] = input.value;
+                data.choices = [...choices];
+                host.refreshNodePorts(node);
+                host.updateRunButton();
+                host.scheduleSave();
+            });
+            row.appendChild(input);
+
+            if (choices.length > 1) {
+                const removeButton = document.createElement('button');
+                removeButton.type = 'button';
+                removeButton.className = 'button button-tertiary button-small icon-btn choice-remove-btn';
+                removeButton.title = `Remove choice ${index + 1}`;
+                removeButton.setAttribute('aria-label', `Remove choice ${index + 1}`);
+                removeButton.innerHTML = '<span class="icon icon-trash icon-danger" aria-hidden="true"></span>';
+                removeButton.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    host.store.connections = removeChoice(node, index, host.store.connections);
+                    refreshAfterExitChange();
+                });
+                row.appendChild(removeButton);
+            }
+
+            choiceList.appendChild(row);
+        });
+        container.appendChild(choiceList);
+
+        const addButton = document.createElement('button');
+        addButton.type = 'button';
+        addButton.className = 'button button-secondary button-small add-choice-btn';
+        addButton.textContent = '+ Add Choice';
+        addButton.addEventListener('click', (e) => {
+            e.preventDefault();
+            data.choices = [...choices, ''];
+            refreshAfterExitChange();
+        });
+        container.appendChild(addButton);
     }
 }

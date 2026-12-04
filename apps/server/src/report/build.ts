@@ -12,11 +12,16 @@ import {
   DEFAULT_APPROVAL_PROMPT,
   REJECT_HANDLE,
   SUBAGENT_HANDLE,
+  getChoiceIndexFromHandle,
   getConditionIndexFromHandle,
   getConditions,
+  isChoiceAgent,
+  readChoices,
   getRunDisableReason,
+  resolveFeatures,
   upgradeLegacyGraph
 } from '@agentflow/workflow-graph';
+import type { FeatureKey } from '@agentflow/workflow-graph';
 import { stableStringify, workflowFingerprint } from '../services/fingerprint.js';
 import type { ReportInput, ReportModelInfo, ReportRun } from './load.js';
 
@@ -31,7 +36,9 @@ const TYPE_NAMES: Record<string, string> = {
   start: 'Start',
   agent: 'Agent',
   condition: 'Condition',
-  approval: 'Approval'
+  approval: 'Approval',
+  merge: 'Merge',
+  note: 'Note'
 };
 
 /** Node data fields under the names the editor shows. */
@@ -44,7 +51,10 @@ const FIELD_NAMES: Record<string, string> = {
   reasoningEffort: 'reasoning effort',
   tools: 'tools',
   prompt: 'approval message',
-  conditions: 'conditions'
+  conditions: 'conditions',
+  answerMode: 'answer',
+  choices: 'choices',
+  text: 'note text'
 };
 
 const TOOL_NAMES: Record<string, string> = {
@@ -137,6 +147,8 @@ function isSubagentLink(connection: WorkflowConnection): boolean {
 function handleRank(handle: string | undefined): number {
   const conditionIndex = getConditionIndexFromHandle(handle);
   if (conditionIndex !== null) return conditionIndex;
+  const choiceIndex = getChoiceIndexFromHandle(handle);
+  if (choiceIndex !== null) return choiceIndex;
   if (handle === CONDITION_FALLBACK_HANDLE) return 1000;
   if (handle === APPROVE_HANDLE) return 0;
   if (handle === REJECT_HANDLE) return 1;
@@ -206,7 +218,7 @@ function analyse(workflow: WorkflowGraph): AnalysedWorkflow {
     let base: string;
     if (node.type === 'start') base = 'Start';
     else if (node.type === 'agent') base = (typeof node.data?.agentName === 'string' && node.data.agentName.trim()) || 'Agent';
-    else if (node.type === 'condition' || node.type === 'approval') {
+    else if (node.type === 'condition' || node.type === 'approval' || node.type === 'merge' || node.type === 'note') {
       const next = (numbered.get(node.type) ?? 0) + 1;
       numbered.set(node.type, next);
       base = `${TYPE_NAMES[node.type]} ${next}`;
@@ -318,7 +330,17 @@ function describeAgent(workflow: AnalysedWorkflow, node: TypedWorkflowNode, info
       `- Used as a subagent by: ${callers.join(', ')}. The calling agent writes its task; the Input field below is not used for subagent calls.`
     );
   }
-  if (!workflow.subagentOnly.has(node.id)) {
+  if (isChoiceAgent(node)) {
+    lines.push(
+      '- Answer: picks one of the choices below (the model can only answer with one of them, plus a one-sentence reason). ' +
+        'The run follows the exit of the picked choice, and the next step receives this agent\'s input unchanged, not the choice.'
+    );
+    readChoices(node).forEach((choice, index) => {
+      const targets = connectionsFrom(workflow, node.id, (handle) => getChoiceIndexFromHandle(handle) === index);
+      const name = choice.trim() ? quote(choice.trim()) : '(empty choice, never picked)';
+      lines.push(`  ${index + 1}. ${name} → ${targetList(workflow, targets)}`);
+    });
+  } else if (!workflow.subagentOnly.has(node.id)) {
     lines.push(`- Next: ${targetList(workflow, executionTargets(workflow.graph, node.id))}`);
   }
 
@@ -360,6 +382,24 @@ function describeApproval(workflow: AnalysedWorkflow, node: TypedWorkflowNode): 
   ];
 }
 
+function describeMerge(workflow: AnalysedWorkflow, node: TypedWorkflowNode): string[] {
+  const sources = workflow.graph.connections
+    .filter((connection) => connection.target === node.id && !isSubagentLink(connection))
+    .map((connection) => label(workflow, connection.source));
+  return [
+    'Waits until every incoming branch that is still running has reached it, then passes on their results combined into one text, ' +
+      'each under a "## <name>" heading with the name of the agent that wrote it, top to bottom as on the canvas. ' +
+      'A branch that went another way at a Condition, or ended, is left out.',
+    `- Incoming: ${sources.length > 0 ? [...new Set(sources)].join(', ') : 'nothing'}`,
+    `- Next: ${targetList(workflow, executionTargets(workflow.graph, node.id))}`
+  ];
+}
+
+function describeNote(node: TypedWorkflowNode): string[] {
+  const text = typeof node.data?.text === 'string' ? node.data.text : '';
+  return ['A sticky note on the canvas. Runs never read it; it shows how the learner explains the workflow.', fenced(text)];
+}
+
 function describeNode(workflow: AnalysedWorkflow, node: TypedWorkflowNode, info: ReportModelInfo): string[] {
   const role = workflow.subagentOnly.has(node.id) ? 'Agent, used only as a subagent' : typeName(node.type);
   const name = label(workflow, node.id);
@@ -373,6 +413,10 @@ function describeNode(workflow: AnalysedWorkflow, node: TypedWorkflowNode, info:
       return [heading, ...describeCondition(workflow, node)];
     case 'approval':
       return [heading, ...describeApproval(workflow, node)];
+    case 'merge':
+      return [heading, ...describeMerge(workflow, node)];
+    case 'note':
+      return [heading, ...describeNote(node)];
     default:
       return [heading, `Unknown node type ${quote(node.type)}; a run skips it with a warning.`];
   }
@@ -385,9 +429,14 @@ function describeWorkflow(workflow: AnalysedWorkflow, info: ReportModelInfo): st
     return lines;
   }
   const connected = workflow.ordered.filter((node) => workflow.reachable.has(node.id) || workflow.subagentOnly.has(node.id));
-  const unconnected = workflow.ordered.filter((node) => !connected.includes(node));
+  const notes = workflow.ordered.filter((node) => node.type === 'note');
+  const unconnected = workflow.ordered.filter((node) => !connected.includes(node) && node.type !== 'note');
   if (connected.length === 0) lines.push('No node is connected to a Start node, so nothing runs.', '');
   for (const node of connected) lines.push(...describeNode(workflow, node, info), '');
+  if (notes.length > 0) {
+    lines.push('## Notes', '');
+    for (const node of notes) lines.push(...describeNode(workflow, node, info), '');
+  }
   if (unconnected.length > 0) {
     lines.push('## Unconnected nodes', '', 'These nodes cannot be reached from Start, so they never run.', '');
     for (const node of unconnected) lines.push(...describeNode(workflow, node, info), '');
@@ -401,6 +450,8 @@ function describeWorkflow(workflow: AnalysedWorkflow, info: ReportModelInfo): st
 function handleNote(handle: string | undefined): string {
   const conditionIndex = getConditionIndexFromHandle(handle);
   if (conditionIndex !== null) return ` (condition ${conditionIndex + 1})`;
+  const choiceIndex = getChoiceIndexFromHandle(handle);
+  if (choiceIndex !== null) return ` (choice ${choiceIndex + 1})`;
   if (handle === CONDITION_FALLBACK_HANDLE) return ' (otherwise)';
   if (handle === APPROVE_HANDLE) return ' (if approved)';
   if (handle === REJECT_HANDLE) return ' (if rejected)';
@@ -509,6 +560,8 @@ interface Step {
   events: Array<string | { callId: string }>;
   calls: SubagentCall[];
   checks: boolean[];
+  /** What an agent that picks one of its choices picked. */
+  choice?: { choice: string; index: number; reason: string };
   error?: string;
   waiting: boolean;
   decision?: { approved: boolean; feedback?: string };
@@ -563,6 +616,8 @@ function readSteps(record: WorkflowRunRecord, workflow: AnalysedWorkflow): { ste
       stepFor(entry.nodeId);
       continue;
     }
+    // A Merge node logs each arriving branch before its own step; `merge_combined` says it all.
+    if (entry.type === 'merge_wait') continue;
     const step = stepFor(entry.nodeId);
     switch (entry.type) {
       case 'start_prompt':
@@ -574,6 +629,25 @@ function readSteps(record: WorkflowRunRecord, workflow: AnalysedWorkflow): { ste
       case 'llm_error':
         step.error = `The model call failed: ${entry.content}`;
         break;
+      case 'choice_made': {
+        const event = parseJson(entry.content);
+        const choice = stringField(event, 'choice') ?? '';
+        const index = typeof event?.index === 'number' ? event.index : -1;
+        step.choice = { choice, index, reason: stringField(event, 'reason') ?? '' };
+        break;
+      }
+      case 'merge_combined': {
+        const event = parseJson(entry.content);
+        const sources = Array.isArray(event?.sources) ? event.sources.filter((name): name is string => typeof name === 'string') : [];
+        const expected = typeof event?.expected === 'number' ? event.expected : sources.length;
+        step.events.push(
+          sources.length < expected
+            ? `Combined ${sources.length} of ${expected} incoming branches (the others did not reach it): ${sources.join(', ')}`
+            : `Combined ${plural(sources.length, 'branch', 'branches')}: ${sources.join(', ')}`
+        );
+        step.output = stringField(event, 'output') ?? '';
+        break;
+      }
       case 'error':
         step.error = entry.content;
         break;
@@ -704,6 +778,14 @@ function describeStep(view: RunView, step: Step, info: ReportModelInfo): string[
     const targets = connectionsFrom(view.workflow, step.nodeId, handle);
     const branch = matched >= 0 ? `condition ${matched + 1}` : 'Otherwise (no condition matched)';
     lines.push(`Branch taken: ${branch} → ${targetList(view.workflow, targets)}`);
+  }
+
+  if (step.choice) {
+    lines.push(`Picked: ${quote(step.choice.choice)}`);
+    if (step.choice.reason) lines.push('Reason:', fenced(step.choice.reason));
+    const index = step.choice.index;
+    const targets = connectionsFrom(view.workflow, step.nodeId, (h) => getChoiceIndexFromHandle(h) === index);
+    lines.push(`Continued to: ${targetList(view.workflow, targets)}, passing on this agent's input unchanged.`);
   }
 
   if (node?.type === 'approval') {
@@ -844,6 +926,25 @@ function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {
   return counts;
 }
 
+const FEATURE_NAMES: Record<FeatureKey, string> = {
+  condition: 'Condition nodes',
+  approval: 'User Approval nodes',
+  merge: 'Merge nodes',
+  note: 'Notes',
+  pickOne: 'the "Pick one" answer',
+  webSearch: 'Web Search',
+  subagents: 'Subagents',
+  modelPicker: 'choosing a model',
+  reasoningEffort: 'reasoning effort'
+};
+
+/** What the task's `features` section hid, in the editor's words. */
+function hiddenFeatures(info: ReportModelInfo): string[] {
+  if (!info.features) return [];
+  const flags = resolveFeatures(info.features);
+  return (Object.keys(FEATURE_NAMES) as FeatureKey[]).filter((key) => !flags[key]).map((key) => FEATURE_NAMES[key]);
+}
+
 function nodeCounts(workflow: AnalysedWorkflow): string {
   const counts = countBy(workflow.graph.nodes, (node) => typeName(node.type));
   if (counts.size === 0) return 'none';
@@ -903,6 +1004,12 @@ export function buildReport(input: ReportInput, options: BuildReportOptions = {}
     '',
     `- Workflow source: ${currentSource}.`
   ];
+  const hidden = hiddenFeatures(input.models);
+  if (hidden.length > 0) {
+    lines.push(
+      `- Hidden from the learner in this task: ${hidden.join(', ')}. Do not expect the learner to use these (a node from the starting workflow may still use them).`
+    );
+  }
 
   if (current) {
     const disableReason = getRunDisableReason(current.graph.nodes, current.graph.connections);

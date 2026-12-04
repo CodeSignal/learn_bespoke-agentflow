@@ -22,6 +22,25 @@ This document describes what each node and connection means at runtime.
 - `{{PREVIOUS_OUTPUT}}` is replaced with prior node output, inserted literally (characters such as `$` have no special meaning).
 - If `userPrompt` is empty, engine falls back to previous output text.
 
+### Answer: Pick one
+
+- `answerMode: "choice"` with `choices: string[]` makes the agent pick exactly one choice instead of writing text. Blank and repeated choices are not offered.
+- The model answers through provider structured output (`choiceAnswerSchema`): `{ "choice": "<one of the choices>", "reason": "<one sentence>" }`. A `choice_made` log entry records `{ choice, index, reason }`.
+- Exits are `choice-<index>` handles, numbered by position in the saved list; the run follows only the picked choice's exits. A choice with no exit ends that branch.
+- The next step receives the agent's input (its previous output), not the choice.
+- A "Pick one" agent cannot be a subagent.
+
+## `merge`
+
+- Waits for its incoming branches, then runs once with their results combined into one text: each under `## <name>`, the name of the agent that wrote it (looking back through Conditions and Approvals), ordered top to bottom by the source node's canvas position.
+- It runs as soon as every incoming node has delivered. Once nothing else can run (branches that went another way at a Condition, or ended), it runs with what arrived. It waits through a paused approval.
+- Each arrival before the run is logged as `merge_wait`; the run logs `merge_combined` with `{ sources, expected, output }`.
+- In a loop, a Merge node runs once per round.
+
+## `note`
+
+- A sticky note (`data.text`). It has no connectors and never runs.
+
 ## `condition`
 
 - Evaluates conditions against previous output (stringified/lowercased).

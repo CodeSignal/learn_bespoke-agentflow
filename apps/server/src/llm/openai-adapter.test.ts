@@ -136,4 +136,14 @@ describe('OpenAIAdapter', () => {
     const adapter = new OpenAIAdapter({ apiKey: 'test', modelProvider: provider });
     await expect(adapter.run({ ...baseRequest, signal: controller.signal })).rejects.toThrow();
   });
+  it('asks for structured output limited to the choices of a "Pick one" agent', async () => {
+    const { provider, requests } = fakeProvider(() => ({ text: '{"choice":"Urgent","reason":"The server is down."}' }));
+    const adapter = new OpenAIAdapter({ apiKey: 'test', modelProvider: provider });
+
+    const output = await adapter.run({ ...baseRequest, choices: ['Urgent', 'Routine'] });
+
+    expect(JSON.parse(output)).toEqual({ choice: 'Urgent', reason: 'The server is down.' });
+    const format = requests[0].request.outputType as { schema?: { properties?: Record<string, unknown> } };
+    expect(format.schema?.properties?.choice).toMatchObject({ enum: ['Urgent', 'Routine'] });
+  });
 });

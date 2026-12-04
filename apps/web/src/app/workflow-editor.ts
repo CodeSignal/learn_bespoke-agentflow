@@ -32,6 +32,8 @@ import type { SplitPanelInstance } from './ds-loader';
 import type { EditorHost, EditorStore } from './editor-host';
 import { GraphHistory } from './graph/history';
 import {
+    ALL_FEATURES,
+    NODE_TYPE_FEATURES,
     getRunDisableReason,
     isSubagentTargetNode,
     upgradeLegacyGraph
@@ -138,7 +140,8 @@ export class WorkflowEditor implements EditorHost {
             modelLabels: {},
             modelProviders: {},
             modelDefaultEfforts: {},
-            defaultModel: ''
+            defaultModel: '',
+            features: { ...ALL_FEATURES }
         };
 
         // DOM Elements
@@ -433,6 +436,8 @@ export class WorkflowEditor implements EditorHost {
                     this.dragMoved = true;
                     this.nodeView.renderNodePosition(node);
                     this.connections.render();
+                    // Moving a branch up or down changes the order of a Merge node's output.
+                    this.nodeView.refreshMergeInputs();
                 }
             }
 
@@ -649,6 +654,8 @@ export class WorkflowEditor implements EditorHost {
             this.store.modelProviders = catalog.providers;
             this.store.modelDefaultEfforts = catalog.defaultEfforts;
             this.store.defaultModel = catalog.defaultModel;
+            this.store.features = { ...ALL_FEATURES, ...catalog.features };
+            this.applyPaletteFeatures();
             this.listedModels = catalog.listed;
             this.configError = null;
         } catch (error) {
@@ -657,6 +664,14 @@ export class WorkflowEditor implements EditorHost {
             console.error(this.configError);
         }
         this.updateRunButton();
+    }
+
+    /** Hides the palette entries of node types the task has turned off. */
+    private applyPaletteFeatures(): void {
+        document.querySelectorAll<HTMLElement>('.draggable-node').forEach((el) => {
+            const feature = NODE_TYPE_FEATURES[el.dataset.type ?? ''];
+            el.hidden = feature ? !this.store.features[feature] : false;
+        });
     }
 
     private replaceUnlistedModels(): void {
@@ -824,6 +839,7 @@ export class WorkflowEditor implements EditorHost {
         node.y += dy;
         this.nodeView.renderNodePosition(node);
         this.connections.render();
+        this.nodeView.refreshMergeInputs();
     }
 
     // --- SELECTION ---
@@ -890,6 +906,7 @@ export class WorkflowEditor implements EditorHost {
     renderConnections(): void {
         this.connections.render();
         this.syncSubagentInputLocks();
+        this.nodeView.refreshMergeInputs();
     }
 
     /**

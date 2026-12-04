@@ -15,3 +15,7 @@ export const REJECT_HANDLE = 'reject';
 
 export const DEFAULT_CONDITION: Condition = { operator: 'equal', value: '' };
 export const DEFAULT_APPROVAL_PROMPT = 'Review and approve this step.';
+/** Source handle of choice `i` of an Agent node that picks one of its choices is `choice-<i>`. */
+export const CHOICE_HANDLE_PREFIX = 'choice-';
+/** Choices a new "Pick one" agent starts with. */
+export const DEFAULT_CHOICES = ['Yes', 'No'];

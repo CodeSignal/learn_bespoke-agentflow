@@ -30,7 +30,8 @@ describe('buildModelCatalog', () => {
       labels: { 'gpt-a': 'GPT A', 'claude-a': 'Claude A' },
       providers: { 'gpt-a': 'OpenAI', 'claude-a': 'Anthropic' },
       defaultEfforts: { 'gpt-a': 'low' },
-      defaultModel: 'claude-a'
+      defaultModel: 'claude-a',
+      features: {}
     });
   });
 
